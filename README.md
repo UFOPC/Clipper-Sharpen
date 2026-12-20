@@ -85,7 +85,7 @@
 > 仓库根是**唯一源码**，`dist/` 只是 `build.ps1` 生成的产物镜像，不要在里面改代码。
 > 运行时没有构建步骤（无打包、无外部库）；`build.ps1` 只负责校验清单引用、`node --check`、
 > 重建 `dist/Clipper-Sharpen/` 并打出 `dist/Clipper-Sharpen-<版本>.zip`。
-> 发版：`powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.1`。
+> 发版：`powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.2`。
 
 > 升级：替换目录里的文件后，回到扩展页点一下该扩展的刷新按钮。
 
@@ -105,7 +105,7 @@
 
 ### 下载目录
 
-默认保存在浏览器默认下载目录的 `Clipper/` 子目录下，与浏览器自带下载分开。在设置页「下载目录」里点「选择自定义文件夹…」并授权一个文件夹后，后续保存直接写入 `<所选文件夹>/<标题>/…`（不再额外套一层 `Clipper/`）；点「恢复默认」可切回。自选目录通过 File System Access API 写入，需要浏览器允许读取各站点媒体地址（manifest 的 `host_permissions`）；不再使用时切回默认即可。
+默认保存在浏览器默认下载目录的 `Clipper/` 子目录下，与浏览器自带下载分开。在设置页「下载目录」里点「选择自定义文件夹…」时，浏览器会**先**请求访问各站点图床的可选权限（manifest 的 `optional_host_permissions`，19 条；安装时不索取，已授权则不再弹窗），同意后**再**弹出系统文件夹对话框；授权文件夹后，后续保存直接写入 `<所选文件夹>/<标题>/…`（不再额外套一层 `Clipper/`）。点「恢复默认」切回默认目录并交还这批可选权限。若图床权限之后在浏览器扩展页被收回，设置页会提示并可用同一按钮重新授予（文件夹仍可写时无需重选）。
 
 ## 产物形态
 
@@ -377,14 +377,15 @@ node test/dump-md.mjs           # 重建基准（改之前先跑，确认改动�
 | 项 | 内容 | 用途 |
 |---|---|---|
 | `permissions` | `downloads` / `scripting` / `storage` / `declarativeNetRequestWithHostAccess` | 落盘；在小红书页 MAIN 世界取原始 note；记住面板选项；只给豆瓣、微博、蜂鸟图床补 `Referer` 请求头（三条静态规则见 `rules/`） |
-| `host_permissions` | 27 条，分两组（逐条见下） | 默认模式 8 条：小红书取数，豆瓣 / 微博 / 蜂鸟 / 少数派图床与头条带签名图片由后台代取，腾讯 `getinfo` 仅用于谷德公开视频；自选下载目录 19 条：设置页选了自定义文件夹后，后台要直接取回各站点的图片 / 视频字节再写入该目录；切回默认目录即不再使用 |
-| `content_scripts` | 18 个站（见上表） | 只在对应页面注入胶囊与适配层；站点媒体域名按需列入下面的 `host_permissions`，仅供自选目录模式取字节 |
+| `host_permissions` | 8 条（逐条见下） | 默认模式：小红书取数，豆瓣 / 微博 / 蜂鸟 / 少数派图床与头条带签名图片由后台代取，腾讯 `getinfo` 仅用于谷德公开视频 |
+| `optional_host_permissions` | 19 条（逐条见下） | 自选下载目录：首次点「选择自定义文件夹…」时在点击手势内申请，后台据此直接取回各站点图片 / 视频字节写入所选目录；安装时不索取，点「恢复默认」即交还 |
+| `content_scripts` | 18 个站（见上表） | 只在对应页面注入胶囊与适配层；自选目录模式取字节的站点媒体域名见下面的 `optional_host_permissions` |
 | `minimum_chrome_version` | `116` | 设置页用 `chrome.runtime.getContexts` 区分弹窗形态；`scripting.executeScript` 的 `world: "MAIN"` 需 95+，一并按 116 兜底 |
 
-`host_permissions` 逐条对应 `manifest.json`：
+`host_permissions` 与 `optional_host_permissions` 逐条对应 `manifest.json`：
 
-- 默认模式（8）：`*.xiaohongshu.com` / `*.doubanio.com` / `*.sinaimg.cn` / `cdnfile.sspai.com` / `cdn-static.sspai.com` / `vv.video.qq.com` / `bbs.qn.img-space.com` / `*.toutiaoimg.com`
-- 自选下载目录（19）：`*.xhscdn.com` / `*.qpic.cn` / `*.qlogo.cn` / `*.thepaper.cn` / `*.chuimg.com` / `*.xiachufang.com` / `*.adsttc.com` / `*.archdaily.com` / `*.archdaily.cn` / `*.gooood.cn` / `*.zdmimg.com` / `*.smzdm.com` / `*.chiphell.com` / `*.pcbeta.com` / `*.right.com.cn` / `*.erji.net` / `*.abbs.com.cn` / `*.xitek.com` / `*.tc.qq.com`（谷德腾讯视频 `getinfo` 返回的 CDN，实测为 `omex.tc.qq.com`；旧版整域 `*.qq.com` 过宽已收紧）
+- 默认模式（8）：`*.xiaohongshu.com` / `*.doubanio.com` / `*.sinaimg.cn` / `cdnfile.sspai.com` / `cdn-static.sspai.com` / `vv.video.qq.com` / `bbs.qn.img-space.com` / `*.toutiaoimg.com`（`manifest.host_permissions`）
+- 自选下载目录（19）：`*.xhscdn.com` / `*.qpic.cn` / `*.qlogo.cn` / `*.thepaper.cn` / `*.chuimg.com` / `*.xiachufang.com` / `*.adsttc.com` / `*.archdaily.com` / `*.archdaily.cn` / `*.gooood.cn` / `*.zdmimg.com` / `*.smzdm.com` / `*.chiphell.com` / `*.pcbeta.com` / `*.right.com.cn` / `*.erji.net` / `*.abbs.com.cn` / `*.xitek.com` / `*.tc.qq.com`（`manifest.optional_host_permissions`；谷德腾讯视频 `getinfo` 返回的 CDN，实测为 `omex.tc.qq.com`；旧版整域 `*.qq.com` 过宽已收紧）
 
 ## 免责声明
 

@@ -74,7 +74,7 @@ This extension does exactly one thing: **click once on the page, and get a folde
 > The repository root is the **only** source; `dist/` is a build mirror produced by `build.ps1` — never edit code there.
 > There is no runtime build step (no bundling, no third-party libraries). `build.ps1` only verifies manifest references,
 > runs `node --check`, rebuilds `dist/Clipper-Sharpen/` and packs `dist/Clipper-Sharpen-<version>.zip`.
-> Release: `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.1`.
+> Release: `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.2`.
 
 > Upgrading: replace the files in the folder, then click the refresh button for that extension on the extensions page.
 
@@ -94,7 +94,7 @@ This extension does exactly one thing: **click once on the page, and get a folde
 
 ### Download folder
 
-By default everything is saved under a `Clipper/` subfolder of the browser's default download directory, kept apart from built-in browser downloads. In the settings page's "Download folder" section, click "Choose a custom folder…" and grant access to a folder; later saves are written directly to `<chosen folder>/<title>/…` (without an extra `Clipper/` level). Click "Restore default" to switch back. Custom-folder writes use the File System Access API and rely on the media host permissions declared in the manifest; switch back to default if you no longer need it.
+By default everything is saved under a `Clipper/` subfolder of the browser's default download directory, kept apart from built-in browser downloads. In the settings page's "Download folder" section, clicking "Choose a custom folder…" **first** asks for the optional host permissions covering each site's media CDNs (`optional_host_permissions` in the manifest, 19 entries; not requested at install, and silently granted once accepted), and **then** opens the system folder dialog; later saves are written directly to `<chosen folder>/<title>/…` (without an extra `Clipper/` level). Click "Restore default" to switch back and hand those optional permissions back. If the media-host permission is later revoked on the browser's extensions page, the settings page says so and the same button regrants it (no need to pick the folder again while it is still writable).
 
 ## Output layout
 
@@ -293,10 +293,11 @@ drop the snapshots in and rerun `dump-md.mjs` to rebuild it.
   - `scripting` — running the extractor in the MAIN world of Xiaohongshu pages to read the raw note object
   - `storage` — remembering panel options
   - `declarativeNetRequestWithHostAccess` — adding a single `Referer` request header for the Douban, Weibo and Fengniao image hosts (three static rules under `rules/`)
-- `host_permissions`: 27 entries in two groups, matching `manifest.json` one to one:
+- `host_permissions` (8 entries, matching `manifest.json` one to one):
   - Default mode (8): `*.xiaohongshu.com`, `*.doubanio.com`, `*.sinaimg.cn`, `cdnfile.sspai.com`, `cdn-static.sspai.com`, `vv.video.qq.com`, `bbs.qn.img-space.com`, `*.toutiaoimg.com` — reading Xiaohongshu note data, fetching image bytes for Douban / Weibo / Fengniao / SSPAI and signed Toutiao image URLs in the background, and Tencent's public `getinfo` for gooood videos
+- `optional_host_permissions` (19 entries, matching `manifest.json` one to one): not requested at install; asked in the click gesture the first time you choose a custom folder, and handed back when you click "Restore default":
   - Custom download folder (19): `*.xhscdn.com`, `*.qpic.cn`, `*.qlogo.cn`, `*.thepaper.cn`, `*.chuimg.com`, `*.xiachufang.com`, `*.adsttc.com`, `*.archdaily.com`, `*.archdaily.cn`, `*.gooood.cn`, `*.zdmimg.com`, `*.smzdm.com`, `*.chiphell.com`, `*.pcbeta.com`, `*.right.com.cn`, `*.erji.net`, `*.abbs.com.cn`, `*.xitek.com`, `*.tc.qq.com` (the Tencent video CDN returned by `getinfo` for gooood; measured host `omex.tc.qq.com` — the earlier whole-domain `*.qq.com` was over-broad) — only used after you pick a custom folder on the settings page, when the worker fetches media bytes directly and writes them into that folder; unused once you restore the default folder
-- `content_scripts` cover the eighteen supported sites only (the capsule plus that site's adapter); site media domains are listed in `host_permissions` above for custom-folder writes
+- `content_scripts` cover the eighteen supported sites only (the capsule plus that site's adapter); site media domains for custom-folder writes are listed under `optional_host_permissions` above
 - `minimum_chrome_version`: `116` — the settings page uses `chrome.runtime.getContexts` to tell popup context apart, and `scripting.executeScript` with `world: "MAIN"` needs 95+
 
 ## Disclaimer

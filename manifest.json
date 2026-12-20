@@ -267,7 +267,19 @@
       "*://*.sinaimg.cn/*",
       "*://vv.video.qq.com/*",
       "*://bbs.qn.img-space.com/*",
-      "*://*.toutiaoimg.com/*",
+      "*://*.toutiaoimg.com/*"
+   ],
+   "icons": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+   },
+   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzkCB1tQ8mH3Za8ar1RyxE1gWAqv1ATXxKTS9zyOCR1JeYEB9gqvMojsdKu5B1w5Fvg/5sKZWtibMuirEahsGsCyBhRtqTi8i7RAMmstEnVTKr+dWRb7IXuIMIkrsWf3eeh0xvrqY9gP6XT2Fl6OajO8aWUkBUJRFRkJ5wZk6fjPnZUBbPPcSxZCCEj3yKJ+uSFNmC3aOA4uCTxv87d5mitWJI7GSjjro05s3aeJoYpb5P11tr6zNVkQna3BwJQLA2eFjJTZXnUiw6DlLCpQGSDyMMUp2u7ixTLXZ2xPL97b8efy2cn5Srvt7/1B8Df1fmmAa/4eDv7BADrfy4+vAtwIDAQAB",
+   "manifest_version": 3,
+   "minimum_chrome_version": "116",
+   "name": "小红虾 · Clipper-Sharpen",
+   "optional_host_permissions": [
       "*://*.xhscdn.com/*",
       "*://*.qpic.cn/*",
       "*://*.qlogo.cn/*",
@@ -288,23 +300,13 @@
       "*://*.xitek.com/*",
       "*://*.tc.qq.com/*"
    ],
-   "icons": {
-      "16": "icons/icon16.png",
-      "32": "icons/icon32.png",
-      "48": "icons/icon48.png",
-      "128": "icons/icon128.png"
-   },
-   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzkCB1tQ8mH3Za8ar1RyxE1gWAqv1ATXxKTS9zyOCR1JeYEB9gqvMojsdKu5B1w5Fvg/5sKZWtibMuirEahsGsCyBhRtqTi8i7RAMmstEnVTKr+dWRb7IXuIMIkrsWf3eeh0xvrqY9gP6XT2Fl6OajO8aWUkBUJRFRkJ5wZk6fjPnZUBbPPcSxZCCEj3yKJ+uSFNmC3aOA4uCTxv87d5mitWJI7GSjjro05s3aeJoYpb5P11tr6zNVkQna3BwJQLA2eFjJTZXnUiw6DlLCpQGSDyMMUp2u7ixTLXZ2xPL97b8efy2cn5Srvt7/1B8Df1fmmAa/4eDv7BADrfy4+vAtwIDAQAB",
-   "manifest_version": 3,
-   "minimum_chrome_version": "116",
-   "name": "小红虾 · Clipper-Sharpen",
    "permissions": [
       "downloads",
       "scripting",
       "storage",
       "declarativeNetRequestWithHostAccess"
    ],
-   "version": "0.8.1",
+   "version": "0.8.2",
    "web_accessible_resources": [
       {
          "matches": [
