@@ -74,7 +74,7 @@ This extension does exactly one thing: **click once on the page, and get a folde
 > The repository root is the **only** source; `dist/` is a build mirror produced by `build.ps1` — never edit code there.
 > There is no runtime build step (no bundling, no third-party libraries). `build.ps1` only verifies manifest references,
 > runs `node --check`, rebuilds `dist/Clipper-Sharpen/` and packs `dist/Clipper-Sharpen-<version>.zip`.
-> Release: `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.3`.
+> Release: `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.1`.
 
 > Upgrading: replace the files in the folder, then click the refresh button for that extension on the extensions page.
 
