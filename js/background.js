@@ -281,7 +281,11 @@ async function writeFileToDir(handle, file, shouldCancel) {
     } else {
       const url = String(file.url || "");
       if (!url) throw new Error("没有可下载的地址");
-      if (!saveMediaUrlAllowed(url)) throw new Error("不支持的媒体地址");
+      /* 公众号视频只能先在页面上下文取成 Blob（mpvideo 直链在后台/下载器里是 403），
+       * 默认目录把 blob: 交给 chrome.downloads，自选目录由这里 fetch 同一个 blob:；
+       * blob: 只对显式登记的 pageBlob 放行，不放开任意本地协议。 */
+      const pageBlob = file.pageBlob === true && /^blob:/i.test(url);
+      if (!pageBlob && !saveMediaUrlAllowed(url)) throw new Error("不支持的媒体地址");
       const controller = new AbortController();
       let idleTimer = null;
       const bumpIdle = () => {
@@ -291,9 +295,9 @@ async function writeFileToDir(handle, file, shouldCancel) {
       let response;
       try {
         bumpIdle();
-        response = await fetch(url, { credentials: "include", cache: "no-store", signal: controller.signal });
+        response = await fetch(url, { credentials: pageBlob ? "omit" : "include", cache: "no-store", signal: controller.signal });
         /* 重定向后的最终地址也要复核：跳到内网/非 http(s) 一律拒绝。 */
-        if (!saveMediaUrlAllowed(response.url)) throw new Error("媒体地址重定向到不受支持的地址");
+        if (!pageBlob && !saveMediaUrlAllowed(response.url)) throw new Error("媒体地址重定向到不受支持的地址");
       } catch (error) {
         clearTimeout(idleTimer);
         if (error && error.name === "AbortError") throw new Error("读取媒体超时");

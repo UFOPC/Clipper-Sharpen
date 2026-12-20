@@ -42,7 +42,7 @@ This extension does exactly one thing: **click once on the page, and get a folde
 | Douban | `douban.com` | Long-form movie / book / music reviews, group topics, personal timelines, with images | Reviews and timelines are verified; group pages answer 403 to automated requests, so their class names are matched through a candidate list — when the body cannot be found the button reports "unrecognised" and nothing is written. Images live on `doubanio.com` and return 418 to bare requests; the worker attaches a Referer and fetches the bytes. On timelines `h1.topic-title` is an empty shell, so the title falls back to the first 24 characters of the body; the album images are not in the DOM at all (they hang off `window._CONFIG.topic.photos` and are rendered by page JS), so they are read from the inline config instead, and a trailing "## 图片" section lists every image the body never referenced — the reference count always equals the number of files written |
 | SSPAI | `sspai.com` | Article body, images, comments | Direct image requests return 403; bytes are fetched by the content script |
 | SMZDM | `post.smzdm.com` | Article body, images, in-page video, comments | Only `/p/` article pages; image `.jpg` suffixes are unreliable, MIME must be restored |
-| WeChat public accounts | `mp.weixin.qq.com` | Article body and images | Same tree as every other site; single-article manual saving only |
+| WeChat public accounts | `mp.weixin.qq.com` | Article body, images and videos (video-channel posts and embedded videos) | Same tree as every other site; single-article manual saving only. Videos are fetched into Blobs in the page context before saving (`mpvideo.qpic.cn` direct links get 403 in the downloader); the panel has an independent "Videos: Download / Skip" row; videos whose player has not issued a link are omitted with a closing note |
 | The Paper | `thepaper.cn` | Article body, original images, tags, comments, embedded audio/video and listen-to-article audio | Only `/newsDetail_forward_<id>`; merges hot/new comments by ID and keeps one level of replies; plain MP3/MP4 downloads are supported, while HLS (m3u8), DRM and iframes are not |
 | Weibo | `m.weibo.cn` | **Single post only** — image-text or gallery, upgraded to `/large/` originals | **One post at a time**: only `/status/<id>` and `/detail/<id>`; user timelines, topic feeds and bulk saving are not supported. Video posters do not count as images, and videos are not downloaded |
 | Xiachufang | `xiachufang.com` | Recipe intro, ingredient table, step images, finished-dish images | Strips the `?imageView2/…` thumbnail instruction to get the original; the CDN answers bare requests with 200, no Referer needed |
@@ -74,7 +74,7 @@ This extension does exactly one thing: **click once on the page, and get a folde
 > The repository root is the **only** source; `dist/` is a build mirror produced by `build.ps1` — never edit code there.
 > There is no runtime build step (no bundling, no third-party libraries). `build.ps1` only verifies manifest references,
 > runs `node --check`, rebuilds `dist/Clipper-Sharpen/` and packs `dist/Clipper-Sharpen-<version>.zip`.
-> Release: `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.2`.
+> Release: `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.3`.
 
 > Upgrading: replace the files in the folder, then click the refresh button for that extension on the extensions page.
 
@@ -192,8 +192,26 @@ PW=… PW_EXE=… node test/e2e-real-discuz.mjs https://bbs.pcbeta.com/viewthrea
 ## WeChat public accounts
 
 Single-article manual saving only; the output tree is identical to every other site (`Clipper/<title>/` with
-`YYYY.MM.DD_<title>_<account>.md` plus `images/`). Bulk scraping, importing article history, and subscription
+`YYYY.MM.DD_<title>_<account>.md` plus `images/` and `media/`). Bulk scraping, importing article history, and subscription
 feeds are out of scope — WeChat has explicit terms against bulk fetching, and this extension stays clear of them.
+
+Videos:
+
+- Both **video-channel posts** (`.rich_media_area_primary.video_channel`, player inside `#js_mpvedio.mpvideo_wrp`, with
+  `#js_content` only holding the share blurb) and **embedded videos** in regular articles (`.js_mpvedio` boxes inside
+  `#js_content`; the tail panels are noise) are saved as `media/<date>_<title>-01.mp4` and referenced as
+  `![视频 1](./media/…)`; the frontmatter `类型` is derived from the actual content (`视频` for a video-only post,
+  `图文+视频` for mixed articles).
+- `mpvideo.qpic.cn` links only work in the **public-account page context**: a content-script `fetch` returned 200/206 in
+  tests; a service-worker fetch of the same URL was flaky (206 once, 403 another time); `chrome.downloads` on the direct
+  link always fails with `SERVER_FORBIDDEN`. The content script therefore fetches the video into a Blob on the page and
+  hands it to the background; the custom download folder streams the same `blob:` URL. No host permission was added.
+- Only the quality the player has **currently signed** is kept (from `<video src>`, valid for the page session; switch
+  quality in the player first for another rendition). The player is lazy: when no `<video>` or link exists yet, or only an
+  iframe player is present, the reference is omitted and `有 N 个视频未能保存（未取到视频直链）` is appended; a link that
+  expired after the page sat idle is omitted with its reason (e.g. `HTTP 403`).
+- The panel has two rows: "Images: Download / Skip" and "Videos: Download / Skip" (the video row only appears on pages
+  that actually contain videos); both default to Download, stored in `chrome.storage.local` under `wx-prefs`.
 
 ## Project structure
 
@@ -209,7 +227,7 @@ content/
   douban.js|css        Douban: reviews, group topics and timelines, with Referer-guarded image bytes
   sspai.js|css         SSPAI: includes hotlink-protection handling
   smzdm.js|css         SMZDM: includes MIME restoration and video decryption
-  wechat.js            WeChat public accounts: body and image parsing
+  wechat.js            WeChat public accounts: body, images and videos (video-channel posts / embedded videos)
   thepaper.js          The Paper: body, original images, comments, embedded audio/video and listen-to-article audio
   clip-common.js       Shared engine with independent image/video controls, comments and failure notes
   dom-to-md.js         Shared DOM-to-Markdown conversion and image placeholders
@@ -279,6 +297,11 @@ node test/dump-md.mjs           # rebuild the baseline (run before a change, con
 `unit-thepaper-walk.mjs` and `unit-wechat-walk.mjs` are the offline version of the same idea: the old
 implementation is copied in as `LEGACY()` and run against the new `walkWith` over identical synthetic
 DOM, comparing body text and media lists character by character. They need no snapshots and can run in CI.
+
+`unit-wechat-video.mjs` uses a mini DOM to cover WeChat videos: video-channel posts (`video_channel`) and embedded
+`.js_mpvedio` boxes, switching to `blob:` URLs (with `pageBlob`) after prefetch, omitting references with a closing
+note when prefetch fails, keeping the `类型` unchanged when videos are skipped, and counting/noting unstarted players
+and iframe-only players.
 
 Page snapshots (`test/fixtures/*.html`) are not committed for copyright reasons; tests that need them require you to supply your own.
 `test/golden/` is derived from those snapshots and falls under the same restriction, so it is not committed either —

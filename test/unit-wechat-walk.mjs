@@ -213,11 +213,18 @@ const newToMarkdown = ctx.__toMarkdown;
 
 /* wechat.js 的 imageUrl 依赖 extOf 等，抠出来可能带别的作用域引用；
  * 这里用测试自己的 imageUrl 覆盖，保证「新老实现比的是 walk，不是取图规则」。 */
+/* 新实现的上下文必须和 content/wechat.js 的生产常量一致：
+ * DROP 已不再丢 video/iframe（它们由 node 钩子换成视频占位或计数后丢弃），
+ * 这里只传 onImage 不传 videoSlot，所以带直链的 video 与旧的 DROP 行为一样不留正文。 */
 const newCtxSource = [
   'const BLOCK = new Set(["section", "p", "div", "blockquote", "ul", "ol", "li", "tr", "table", "figure", "figcaption", "pre"]);',
-  'const DROP = /^(script|style|svg|mp-style-type|iframe|video|audio|source)$/;',
+  'const DROP = /^(script|style|svg|mp-style-type|audio|source)$/;',
+  "const VIDEO_BOX = \".js_mpvedio, [id^='js_mpvedio_wrapper'], .mp-video-player\";",
+  "const VIDEO_NOISE = \"[id^='js_video_tail_panel'], .video_tail_module, .video_tail_module__hd\";",
+  "const VIDEO_PLAYER_IFRAME = /video_player_tmpl|mpvideo\\.qpic\\.cn/i;",
   "const squash = (s) => String(s || '').replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim();",
   "const imageUrl = (node) => { const raw = node.getAttribute('data-src') || node.getAttribute('src') || ''; return /^https?:\\/\\//i.test(raw) ? raw : ''; };",
+  extract("videoUrlOf", wechatSource),
   extract("toMarkdown", wechatSource),
   "globalThis.__toMarkdown = toMarkdown;",
 ].join("\n");

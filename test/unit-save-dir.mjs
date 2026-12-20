@@ -205,6 +205,28 @@ for (const url of [
   check("application/octet-stream 放行", res.ok);
 }
 
+/* ⑥b 公众号视频：页面上下文取回的 blob: 只对显式 pageBlob 放行，取字节改 omit；
+ * 未登记的 blob: 仍按不支持的媒体地址拒绝（不能顺手放开本地协议）。 */
+{
+  let seen = null;
+  const w = buildApi({}, async (url, opts) => {
+    seen = { url, opts };
+    return respond(url, { type: "video/mp4", signal: opts.signal });
+  });
+  const { dir, state } = makeRoot();
+  const res = await w.writeFileToDir(dir, { filename: "Clipper/标题/media/a.mp4", url: "blob:https://mp.weixin.qq.com/abc", pageBlob: true });
+  check("pageBlob 的 blob URL 流式写盘成功", res.ok && Buffer.concat(state.files["a.mp4"]).toString() === "abcd" && state.closed === 1);
+  check("pageBlob 以 omit 取字节", !!seen && seen.opts.credentials === "omit" && seen.opts.cache === "no-store");
+}
+{
+  let called = 0;
+  const w = buildApi({}, async () => { called++; throw new Error("不该被调用"); });
+  const { dir, state } = makeRoot();
+  await rejects("未登记 pageBlob 的 blob URL 拒绝",
+    () => w.writeFileToDir(dir, { filename: "Clipper/标题/media/a.mp4", url: "blob:https://mp.weixin.qq.com/abc" }), "不支持的媒体地址");
+  check("普通 blob 不 fetch 且 abort", called === 0 && state.aborted === 1);
+}
+
 /* ⑦ 大小关：content-length 预检 + 流式累计（上限覆盖成 8 字节） */
 {
   const w = buildApi({ MAX_SAVED_MEDIA_BYTES: 8 }, async (url, opts) => respond(url, { length: 9, chunks: [Buffer.from("x")], signal: opts.signal }));

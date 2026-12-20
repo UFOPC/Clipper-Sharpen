@@ -4,17 +4,28 @@
  *   目录   <标题>/
  *   文件   YYYY.MM.DD_<标题>_<公众号名>.md
  *   图片   images/<…>-01.png
- *   引用   ![1](./images/…)
+ *   视频   media/<…>-01.mp4
+ *   引用   ![1](./images/…) / ![视频 1](./media/…)
  *   frontmatter  来源 / 作者 / 时间 / 类型 / 链接
  *
- * 结构要点（2026-12 实测，两套模板）：
+ * 结构要点（2026-12 实测，三套模板）：
  *   普通图文：标题 #activity-name、号名 #js_name、正文 #js_content、
  *             图片 <img data-src="https://mmbiz.qpic.cn/…">（src 是占位图）
  *   图片消息：.share_content_page > #page_top_area 轮播原图，每张挂在
  *             .swiper_item[data-src]；#js_content 只有 #js_image_content
  *             （h1.rich_media_title + #js_image_desc），没有正文图片
- *   时间  #publish_time 普通图文是「2026年3月25日 21:19」，图片消息只写「10月17日」
- *   防盗链  裸请求即 200（实测 612 KB image/png），不需要 Referer，也不需要抓字节再转存
+ *   视频型文章：.rich_media_area_primary.video_channel，标题 #js_video_page_title、
+ *             视频播放器在 #js_mpvedio.mpvideo_wrp（正文区顶部，<video class="video_fill">），
+ *             #js_content 只是分享简介 .share_notice_wrp（里面还塞了一大段内联脚本）。
+ *             普通图文里嵌的视频则是 #js_content 内的 .js_mpvedio 容器，
+ *             尾部 [id^="js_video_tail_panel"] / .video_tail_module 是噪声。
+ *   时间  #publish_time 普通图文是「2026年3月25日 21:19」，图片消息/视频型只写「12月4日」
+ *   图片防盗链  裸请求即 200（实测 612 KB image/png），不需要 Referer，也不需要抓字节再转存
+ *   视频防盗链  mpvideo.qpic.cn 直链只在「公众号页面上下文」里放行（内容脚本 fetch 200/206）；
+ *             后台 SW 直连时好时坏（实测同一 URL 一次 206、一次 403），chrome.downloads 直接
+ *             下直链一律 SERVER_FORBIDDEN。所以视频先由内容脚本在页面上下文取成 Blob，
+ *             默认目录把 blob: URL 交给 chrome.downloads，自选目录由后台 fetch 同一个
+ *             blob: URL 流式写盘（SW 读页面 blob URL 实测 200）。不要改回直链下载。
  */
 (() => {
   const RN = globalThis.__RN;
@@ -29,10 +40,15 @@
   if (document.querySelector(".xhx-dz-btn")) return;
 
   const PREFS_KEY = "wx-prefs";
-  const prefs = { media: true };
+  const prefs = { media: true, video: true };
   const MAX_IMAGES = 300;
   const BLOCK = new Set(["section", "p", "div", "blockquote", "ul", "ol", "li", "tr", "table", "figure", "figcaption", "pre"]);
-  const DROP = /^(script|style|svg|mp-style-type|iframe|video|audio|source)$/;
+  /* 视频与 iframe 不在这里丢：它们要先经 node 钩子换成视频占位（或计数后丢弃），
+   * 否则整块 <video> 会连同直链一起被吞掉，视频型文章只剩简介。 */
+  const DROP = /^(script|style|svg|mp-style-type|audio|source)$/;
+  const VIDEO_BOX = ".js_mpvedio, [id^='js_mpvedio_wrapper'], .mp-video-player";
+  const VIDEO_NOISE = "[id^='js_video_tail_panel'], .video_tail_module, .video_tail_module__hd";
+  const VIDEO_PLAYER_IFRAME = /video_player_tmpl|mpvideo\.qpic\.cn/i;
 
   const squash = (s) => String(s || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
 
@@ -41,6 +57,7 @@
   function meta() {
     const title = squash(
       document.querySelector("#activity-name")?.textContent ||
+      document.querySelector("#js_video_page_title")?.textContent ||
       document.querySelector("#js_image_content h1.rich_media_title")?.textContent ||
       document.querySelector('meta[property="og:title"]')?.content ||
       document.title.split(/[-_|]/)[0]
@@ -48,7 +65,8 @@
     const account = squash(
       document.querySelector("#js_name")?.textContent ||
       document.querySelector("#js_wx_follow_nickname .nickNameSpan")?.textContent ||
-      document.querySelector("#js_wx_follow_nickname")?.textContent
+      document.querySelector("#js_wx_follow_nickname")?.textContent ||
+      document.querySelector(".video_profile_nickname")?.textContent
     );
     const published = squash(document.querySelector("#publish_time")?.textContent);
     const body = document.querySelector("#js_content");
@@ -59,7 +77,7 @@
     const s = String(text || "");
     let m = s.match(/(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
     if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
-    /* 图片消息只显示「10月17日」，当年文章不带年份。月日比今天还晚只能是去年，
+    /* 图片消息/视频型只显示「12月4日」，当年文章不带年份。月日比今天还晚只能是去年，
      * 推回一年，避免跨年时把旧文章写成未来的日期。 */
     m = s.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
     if (!m) return null;
@@ -96,6 +114,17 @@
     return "";
   }
 
+  /* 视频直链：<video> 起播后把 src 换成带 dis_k/dis_t 的 mpvideo 地址，只认 DOM 里
+   * 当前这份（同页实时签发的才有效；HTML 内联的 mp_video_trans_info 是脏 token）。
+   * 只接受 http(s) 的视频地址，避免把 blob:/空串登记成待下载文件。 */
+  function videoUrlOf(node) {
+    if (!node) return "";
+    const source = node.querySelector ? node.querySelector("source[src]") : null;
+    const raw = node.currentSrc || node.getAttribute("src") || (source && source.getAttribute("src")) || "";
+    if (!/^https?:\/\//i.test(raw)) return "";
+    return /mpvideo\.qpic\.cn|\.(?:mp4|m4v|mov|webm)(?:[?#]|$)/i.test(raw) ? raw : "";
+  }
+
   /* 图片消息的原图地址。真正的轮播在 #page_top_area 里，每张图是一个带
    * data-src 的 .swiper_item；里面 <img src> 是带水印的小图，不是原图，不能取。
    * 隐藏的 #img_swiper_placeholder 里还有一份首图占位，必须跳过，
@@ -114,13 +143,32 @@
     return list;
   }
 
+  /* 视频型文章（rich_media_area_primary.video_channel）的播放器不在 #js_content 里，
+   * 而在正文区顶部 #js_mpvedio.mpvideo_wrp；#js_content 只是分享简介。 */
+  function channelRoot() {
+    return document.querySelector(".rich_media_area_primary.video_channel, .js_video_channel_container");
+  }
+
+  function channelVideos(channel) {
+    const seen = new Set();
+    const list = [];
+    for (const node of channel.querySelectorAll("#js_mpvedio video, .js_video_channel_container video")) {
+      if (seen.has(node)) continue;
+      seen.add(node);
+      list.push(node);
+    }
+    return list;
+  }
+
   /* ---------------- 正文转 Markdown ---------------- */
 
   /* 正文转 Markdown。
    * 序列化本身在 dom-to-md.js——这里只声明公众号该用哪套规则：
    * 保留行首空格（正文靠它做缩进）、站内链接只留文字、列表项不补尾换行、
-   * 每张图都要留引用（重复出现的图不省引用，只省下载）。 */
-  function toMarkdown(root, onImage) {
+   * 每张图都要留引用（重复出现的图不省引用，只省下载）。
+   * videoSlot(src) 由 build 传入：拿到直链返回 `![视频 N](./media/…)`，
+   * 拿不到（懒加载还没起播 / 只有 iframe 播放器）传空串，由它计数并在文末注记。 */
+  function toMarkdown(root, onImage, videoSlot) {
     const result = globalThis.__XHX_DOM.walkWith(root, {
       block: BLOCK,
       drop: DROP,
@@ -134,9 +182,32 @@
       squashText: false,
       dedupeMedia: false,
       imageUrl,
+      node(node, api, tag) {
+        if (tag === "video") {
+          const url = videoUrlOf(node);
+          if (url) api.emit(url, "video", 0);
+          else if (videoSlot) videoSlot("");
+          return true;
+        }
+        if (tag === "iframe") {
+          if (videoSlot && VIDEO_PLAYER_IFRAME.test(node.getAttribute("src") || "")) videoSlot("");
+          return true;
+        }
+        if (typeof node.matches !== "function") return false;
+        if (node.matches(VIDEO_NOISE)) return true;
+        if (node.matches(VIDEO_BOX)) {
+          const url = videoUrlOf(node.querySelector("video"));
+          if (url) api.emit(url, "video", 0);
+          else if (videoSlot) videoSlot("");
+          return true;
+        }
+        return false;
+      },
       onMedia(url, kind, api, index) {
-        /* 图片两侧各留一个空行——占位符是普通字符，这些换行会原样进 md。 */
-        const md = (onImage && onImage(url, index)) || "";
+        /* 媒体两侧各留一个空行——占位符是普通字符，这些换行会原样进 md。 */
+        const md = kind === "video"
+          ? (videoSlot ? videoSlot(url) : "")
+          : ((onImage && onImage(url, index)) || "");
         return md ? "\n\n" + md + "\n\n" : "";
       },
     });
@@ -157,7 +228,9 @@
 
   /* ---------------- 组装 ---------------- */
 
-  function build(options = prefs) {
+  /* blobs 是 run() 预取后的 { [视频直链]: { blobUrl } | { error } }：
+   * 不传（单测/直调）时视频文件登记原始直链，不改变引用与计数。 */
+  function build(options = prefs, blobs) {
     const { title, account, published, body } = meta();
     if (!body) throw new Error("找不到正文容器 #js_content");
 
@@ -204,6 +277,33 @@
       }
       : null;
 
+    /* 视频：videos 只存真正要落盘的成功项（预取失败/未取到直链的不进 files、不留悬空引用），
+     * videoFound + videoMissing 才是「这篇文章里有几段视频」，供类型判断与文末注记。 */
+    const videos = [];
+    const videoErrors = [];
+    let videoFound = 0;
+    let videoMissing = 0;
+    const videoEnabled = options.video !== false;
+    const videoSlot = (src) => {
+      if (!src) {
+        videoMissing++;
+        return "";
+      }
+      const no = ++videoFound;
+      if (!videoEnabled) return "";
+      const prepared = blobs && blobs[src];
+      if (prepared && prepared.error) {
+        videoErrors.push({ no, error: prepared.error });
+        return "";
+      }
+      const relPath = NAMING && NAMING.video
+        ? NAMING.video({ layout, no, ext: ".mp4", src, index: no - 1, aid })
+        : RN.mediaPath(layout.mediaStem, no, ".mp4", true);
+      const blobUrl = prepared && prepared.blobUrl ? prepared.blobUrl : "";
+      videos.push({ url: src, no, path: relPath, fileUrl: blobUrl || src, pageBlob: !!blobUrl });
+      return `![视频 ${no}](${RN.rel(relPath)})`;
+    };
+
     /* 图片消息与普通图文是两套 DOM：
      * - 普通图文：正文全在 #js_content 里，按 DOM 顺序 walk；
      * - 图片消息：#js_image_content 里只有标题和（可能没有的）说明，#js_content 后面还接着
@@ -212,6 +312,7 @@
      *   注意判据必须是 #js_image_content：图片消息可以没有 #js_image_desc。 */
     const picture = !!body.querySelector("#js_image_content");
     const desc = body.querySelector("#js_image_desc");
+    const channel = channelRoot();
     let markdown;
     if (picture) {
       const parts = [];
@@ -229,21 +330,36 @@
       }
       markdown = parts.join("\n\n");
     } else {
-      markdown = toMarkdown(body, onImage);
+      markdown = toMarkdown(body, onImage, videoSlot);
+      if (channel) {
+        const list = channelVideos(channel);
+        const blocks = [];
+        for (const node of list) {
+          const url = videoUrlOf(node);
+          if (url) blocks.push(videoSlot(url));
+        }
+        if (!list.length && channel.querySelector("#js_mpvedio, .js_mpvedio, video")) videoMissing++;
+        markdown = [markdown, ...blocks.filter(Boolean)].filter(Boolean).join("\n\n");
+      }
     }
     const files = media.map((item) => ({
       filename: dir + item.path,
       url: item.url,
     }));
+    for (const item of videos) {
+      const entry = { filename: dir + item.path, url: item.fileUrl };
+      if (item.pageBlob) entry.pageBlob = true;
+      files.push(entry);
+    }
 
     const front = NAMING && NAMING.frontmatter
-      ? NAMING.frontmatter({ title, account, published, url, timeMs, counts: { images: media.length, videos: 0 } })
+      ? NAMING.frontmatter({ title, account, published, url, timeMs, counts: { images: media.length, videos: videoFound + videoMissing } })
       : RN.frontmatter({
         title,
         nick: account,
         timeMs,
         type: "normal",
-        counts: { images: media.length, videos: 0 },
+        counts: { images: media.length, videos: videoFound + videoMissing },
         noteId: aid,
         source: "微信公众号",
         url,
@@ -254,6 +370,11 @@
     parts.push(markdown, "");
     /* 超上限被丢掉的那批图必须在产物里说一声，否则 md 看起来完整、实际少一截。 */
     if (truncatedImages) parts.push(`> 已截断：仅保留前 ${MAX_IMAGES} 张图。`, "");
+    if (videoErrors.length || videoMissing) {
+      const count = videoErrors.length + videoMissing;
+      const reasons = [...new Set(videoErrors.map((item) => item.error).concat(videoMissing ? ["未取到视频直链"] : []))];
+      parts.push(`> 有 ${count} 个视频未能保存（${reasons.join("；")}），正文中已略去对应引用。`, "");
+    }
 
     files.push({
       filename: mdName,
@@ -267,8 +388,40 @@
       account,
       dir: dir.replace(/\/$/, ""),
       mediaCount: media.length,
+      videoCount: videos.length,
+      videoSources: videos.map((item) => item.url),
       chars: markdown.length,
     };
+  }
+
+  /* ---------------- 视频字节（页面上下文） ---------------- */
+
+  /* 同一篇里重复出现同一直链只取一次。取失败带原因返回——调用方据此省略引用
+   * 并在文末注记，不把必然 403 的直链留给下载器。 */
+  async function cacheVideos(sources, onProgress) {
+    const out = {};
+    let done = 0;
+    for (const src of sources) {
+      if (out[src]) {
+        done++;
+        if (onProgress) onProgress(done, sources.length);
+        continue;
+      }
+      try {
+        const response = await fetch(src, { credentials: "omit", headers: { Range: "bytes=0-" } });
+        if (response.status !== 200 && response.status !== 206) throw new Error("HTTP " + response.status);
+        const type = String(response.headers.get("content-type") || "");
+        if (type && !/^(?:video\/|application\/octet-stream)/i.test(type)) throw new Error("不是视频：" + type);
+        const blob = await response.blob();
+        if (!blob.size) throw new Error("视频内容为空");
+        out[src] = { blobUrl: URL.createObjectURL(blob), size: blob.size };
+      } catch (error) {
+        out[src] = { error: String((error && error.message) || error) };
+      }
+      done++;
+      if (onProgress) onProgress(done, sources.length);
+    }
+    return out;
   }
 
   /* ---------------- UI ---------------- */
@@ -278,7 +431,10 @@
       try {
         chrome.storage.local.get([PREFS_KEY], (data) => {
           const saved = data && data[PREFS_KEY];
-          if (saved && typeof saved === "object") prefs.media = saved.media !== false;
+          if (saved && typeof saved === "object") {
+            prefs.media = saved.media !== false;
+            prefs.video = saved.video !== false;
+          }
           resolve();
         });
       } catch (e) {
@@ -293,6 +449,29 @@
     } catch (e) {
       /* 存不上不影响本次 */
     }
+  }
+
+  /* 面板「视频」行是否出现：只数能看到的播放器/视频容器，不算页面别处的广告位。 */
+  function videoHintCount() {
+    const channel = channelRoot();
+    if (channel) {
+      const list = channelVideos(channel);
+      if (list.length) return list.length;
+      return channel.querySelector("#js_mpvedio, .js_mpvedio") ? 1 : 0;
+    }
+    const body = document.querySelector("#js_content");
+    if (!body) return 0;
+    const seen = new Set();
+    for (const video of body.querySelectorAll("video")) seen.add(video);
+    for (const box of body.querySelectorAll(VIDEO_BOX)) {
+      if (box.parentElement && box.parentElement.closest(VIDEO_BOX)) continue;
+      const video = box.querySelector("video");
+      seen.add(video || box);
+    }
+    for (const frame of body.querySelectorAll("iframe")) {
+      if (VIDEO_PLAYER_IFRAME.test(frame.getAttribute("src") || "")) seen.add(frame);
+    }
+    return seen.size;
   }
 
   function mount() {
@@ -317,6 +496,13 @@
       '    <button type="button" data-value="0">跳过</button>',
       "  </div>",
       "</div>",
+      '<div class="xhx-dz-row" data-video-row hidden style="display:none">',
+      '  <div class="xhx-dz-key">视频<span class="cnt"></span></div>',
+      '  <div class="xhx-dz-seg" data-group="video">',
+      '    <button type="button" data-value="1">下载</button>',
+      '    <button type="button" data-value="0">跳过</button>',
+      "  </div>",
+      "</div>",
       '<div class="xhx-dz-actions">',
       '  <button type="button" class="xhx-dz-go" data-comments="0">正文</button>',
       "</div>",
@@ -328,11 +514,13 @@
     dock.className = "xhx-dz-dock";
 
     const countEl = panel.querySelector(".xhx-dz-key .cnt");
-    const seg = panel.querySelector(".xhx-dz-seg");
+    const videoRow = panel.querySelector("[data-video-row]");
+    const videoCountEl = videoRow.querySelector(".cnt");
 
     const renderSeg = () => {
-      for (const option of seg.querySelectorAll("button")) {
-        const on = (option.dataset.value === "1") === prefs.media;
+      for (const option of panel.querySelectorAll(".xhx-dz-seg button")) {
+        const isVideo = !!option.closest("[data-video-row]");
+        const on = (option.dataset.value === "1") === (isVideo ? prefs.video : prefs.media);
         option.classList.toggle("is-on", on);
         option.setAttribute("aria-pressed", on ? "true" : "false");
       }
@@ -345,6 +533,10 @@
         ? pictureUrls().length + (desc ? desc.querySelectorAll("img").length : 0)
         : document.querySelectorAll("#js_content img").length;
       countEl.textContent = n ? `${n} 张` : "无";
+      const v = videoHintCount();
+      videoCountEl.textContent = v ? `${v} 个` : "无";
+      videoRow.hidden = !v;
+      videoRow.style.display = v ? "" : "none";
     };
 
     const openPanel = () => {
@@ -366,13 +558,16 @@
     });
     dock.addEventListener("mouseleave", closePanel);
 
-    seg.addEventListener("click", (event) => {
-      const option = event.target.closest("button[data-value]");
-      if (!option) return;
-      prefs.media = option.dataset.value === "1";
-      savePrefs();
-      renderSeg();
-    });
+    for (const seg of panel.querySelectorAll(".xhx-dz-seg")) {
+      seg.addEventListener("click", (event) => {
+        const option = event.target.closest("button[data-value]");
+        if (!option) return;
+        if (seg.closest("[data-video-row]")) prefs.video = option.dataset.value === "1";
+        else prefs.media = option.dataset.value === "1";
+        savePrefs();
+        renderSeg();
+      });
+    }
 
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") closePanel();
@@ -390,7 +585,16 @@
       button.classList.add("is-busy");
       status.textContent = "正在整理…";
       try {
-        const result = build({ media: prefs.media });
+        const options = { media: prefs.media, video: prefs.video };
+        let result = build(options);
+        if (prefs.video && result.videoSources.length) {
+          const total = result.videoSources.length;
+          status.textContent = `正在缓存视频 0/${total}…`;
+          const blobs = await cacheVideos(result.videoSources, (done) => {
+            if (button.dataset.busy) status.textContent = `正在缓存视频 ${done}/${total}…`;
+          });
+          result = build(options, blobs);
+        }
         const wrote = await chrome.runtime.sendMessage({ type: "downloadFiles", data: { files: result.files } });
         /* 单条落盘失败不会抛错（响应里没有 error 字段），只能从返回值里读。
          * md 已在同一条消息里，失败时正文写不回去，只能在这里说实话；
@@ -398,6 +602,7 @@
         const failedCount = (wrote && wrote.failed && wrote.failed.length) || 0;
         const what = [];
         if (result.mediaCount) what.push(`${result.mediaCount} 张图片`);
+        if (result.videoCount) what.push(`${result.videoCount} 个视频`);
         what.push(`${result.chars} 字正文`);
         status.textContent = `已提交 ${what.join(" + ")} → ${result.dir}` +
           (failedCount ? `（${failedCount} 个失败）` : "");
@@ -407,7 +612,7 @@
         button.dataset.busy = "";
         button.classList.remove("is-busy");
         setTimeout(() => {
-          status.textContent = "";
+          if (!button.dataset.busy) status.textContent = "";
         }, 8000);
       }
     };

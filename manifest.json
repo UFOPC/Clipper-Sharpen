@@ -258,7 +258,7 @@
          "run_at": "document_idle"
       }
    ],
-   "description": "小红虾：将小红书笔记、图片、实况与视频，以及 Chiphell / 远景 / 恩山 / 耳机大家坛帖子、豆瓣影评、少数派文章、什么值得买文章、微信公众号文章、澎湃新闻文章、单条微博、下厨房菜谱、蜂鸟摄影帖、色影无忌主站文章、ABBS 建筑帖、ArchDaily / 谷德建筑案例、今日头条图文与微头条保存到本地，自动生成 Clipper-Sharpen 格式 Markdown。",
+   "description": "小红虾：将小红书笔记、图片、实况与视频，以及 Chiphell / 远景 / 恩山 / 耳机大家坛帖子、豆瓣影评、少数派文章、什么值得买文章、微信公众号文章与视频、澎湃新闻文章、单条微博、下厨房菜谱、蜂鸟摄影帖、色影无忌主站文章、ABBS 建筑帖、ArchDaily / 谷德建筑案例、今日头条图文与微头条保存到本地，自动生成 Clipper-Sharpen 格式 Markdown。",
    "host_permissions": [
       "*://*.xiaohongshu.com/*",
       "*://cdnfile.sspai.com/*",
@@ -306,7 +306,7 @@
       "storage",
       "declarativeNetRequestWithHostAccess"
    ],
-   "version": "0.8.2",
+   "version": "0.8.3",
    "web_accessible_resources": [
       {
          "matches": [

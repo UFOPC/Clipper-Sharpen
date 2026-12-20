@@ -38,7 +38,7 @@
 | 豆瓣 | `douban.com` | 影评 / 书评 / 乐评长文、小组话题、个人动态，及配图 | 影评与个人动态已实测；小组页对自动化回 403，类名按多候选兜底，认不出正文时按钮报「未识别」且一个文件都不写。图片在 `doubanio.com`，裸请求回 418，后台补 Referer 后取字节。动态页的 `h1.topic-title` 是空壳，标题退回正文首句前 24 字；整组相册图不在 DOM 里（挂在 `window._CONFIG.topic.photos`，由页面 JS 渲染），改为读内联脚本里的配置取全，md 末尾补「## 图片」把没被正文引用的图按原序列出，保证引用数 == 落盘数 |
 | 少数派 | `sspai.com` | 文章正文、图片、评论 | 图片直连 403，走内容脚本取字节 |
 | 什么值得买 | `post.smzdm.com` | 文章正文、图片、站内视频、评论 | 只认 `/p/` 文章页；图片后缀 `.jpg` 不可信，MIME 要还原 |
-| 微信公众号 | `mp.weixin.qq.com` | 文章正文与图片 | 结构与其它站点一致；只做单篇手动 |
+| 微信公众号 | `mp.weixin.qq.com` | 文章正文、图片与视频（视频型文章、图文内嵌视频） | 结构与其它站点一致；只做单篇手动。视频在页面上下文取成 Blob 再交后台落盘（`mpvideo.qpic.cn` 直链在下载器里会被 403），面板可单独「视频 下载/跳过」；未起播取不到直链的视频省略引用并在文末注记 |
 | 澎湃新闻 | `thepaper.cn` | 文章正文、原图、标签、评论、内嵌音视频与「听全文」 | 只认 `/newsDetail_forward_<id>`；评论合并热评/新评并按 ID 去重，保留一级回复；普通 MP3/MP4 直接下载，HLS（m3u8）、DRM 与 iframe 不处理 |
 | 微博 | `m.weibo.cn` | **单篇**图文 / 组图，取 `/large/` 原图 | **只做单篇**：仅 `/status/<id>` 与 `/detail/<id>`，用户主页、话题页、批量都不支持；视频封面不算配图，不下视频 |
 | 下厨房 | `xiachufang.com` | 菜谱简介、用料表、逐步图、成品图 | 图片剥掉 `?imageView2/…` 取原图；CDN 裸请求即 200，无需 Referer |
@@ -85,7 +85,7 @@
 > 仓库根是**唯一源码**，`dist/` 只是 `build.ps1` 生成的产物镜像，不要在里面改代码。
 > 运行时没有构建步骤（无打包、无外部库）；`build.ps1` 只负责校验清单引用、`node --check`、
 > 重建 `dist/Clipper-Sharpen/` 并打出 `dist/Clipper-Sharpen-<版本>.zip`。
-> 发版：`powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.2`。
+> 发版：`powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.3`。
 
 > 升级：替换目录里的文件后，回到扩展页点一下该扩展的刷新按钮。
 
@@ -235,8 +235,23 @@ PW=… PW_EXE=… node test/e2e-real-architecture.mjs
 ## 公众号
 
 单篇手动剪藏，落盘结构与其它站点完全一致：`Clipper/<标题>/` 目录下 `YYYY.MM.DD_标题_公众号名.md`
-配 `images/`。批量抓取、历史文章导入、订阅推送都不在本扩展范围内——微信对批量抓取有明确条款，
+配 `images/` 与 `media/`。批量抓取、历史文章导入、订阅推送都不在本扩展范围内——微信对批量抓取有明确条款，
 这条线不碰。
+
+视频：
+
+- **视频型文章**（页面是 `.rich_media_area_primary.video_channel`，播放器在 `#js_mpvedio.mpvideo_wrp`，
+  `#js_content` 只是分享简介）与**图文内嵌视频**（`#js_content` 里的 `.js_mpvedio` 容器，尾部面板是噪声）
+  都会存：视频落 `media/<日期>_<标题>-01.mp4`，正文写 `![视频 1](./media/…)`，frontmatter「类型」按实际内容判
+  （纯视频文章是「视频」，图文夹视频是「图文+视频」）。
+- `mpvideo.qpic.cn` 直链只在**公众号页面上下文**里可用：内容脚本 `fetch` 实测 200/206；后台 SW 直接 fetch
+  同一 URL 时通时 403；`chrome.downloads` 直接下直链必然 `SERVER_FORBIDDEN`。所以内容脚本先在同页把视频取成
+  Blob，再交后台落盘；自选目录由后台取同一个 `blob:` URL 流式写盘。没有为此新增任何 host 权限。
+- 只保留播放器**当前签发**的那一档画质（`<video src>` 里的 `dis_k` / `dis_t`，随页面会话有效；要换档先在播放器里
+  切画质）。播放器是懒加载的：还没起播（没有 `<video>` 或没有直链）或只有 iframe 播放器时，正文省略引用并在文末注记
+  「有 N 个视频未能保存（未取到视频直链）」；已起播但页面久置后直链失效时同样省略并记原因（如 `HTTP 403`）。
+- 面板两行开关：「图片 下载/跳过」「视频 下载/跳过」（只有页面里有视频时才显示视频行）；默认都下载，
+  偏好存在 `chrome.storage.local` 的 `wx-prefs`。
 
 ## 项目结构
 
@@ -250,7 +265,7 @@ content/
   index.js|css         小红书：胶囊、面板、评论展开、进度、清晰度、原视频
   discuz.js|css        Discuz! X 通用引擎（Chiphell / 远景 / 恩山 / 耳机大家坛）：作者模式、跨页、附件格
   douban.js|css        豆瓣：影评 / 书评 / 乐评 + 小组话题 + 个人动态，图片经后台补 Referer 取字节
-  wechat.js            微信公众号：正文与图片解析
+  wechat.js            微信公众号：正文、图片与视频（视频型文章 / 图文内嵌）解析
   thepaper.js          澎湃新闻：正文、原图、评论、内嵌音视频与听全文
   clip-common.js       新站共用引擎（图片/视频独立开关、评论与失败注记）
   dom-to-md.js         通用 DOM → Markdown 与图片占位
@@ -363,6 +378,10 @@ node test/dump-md.mjs           # 重建基准（改之前先跑，确认改动�
 
 `unit-thepaper-walk.mjs` 与 `unit-wechat-walk.mjs` 是同一思路的离线版：把旧实现抄成 `LEGACY()`
 与新的 `walkWith` 跑同一批合成 DOM，逐字符比对正文与媒体清单。这两个不需要快照，能进 CI。
+
+`unit-wechat-video.mjs` 用一套 mini DOM 覆盖公众号视频：视频型文章（`video_channel`）与图文内嵌 `.js_mpvedio`、
+预取成功换 `blob:` URL（带 `pageBlob`）/ 预取失败省略引用并注记 / 跳过视频不改「类型」、
+播放器未起播与 iframe 播放器的计数和注记。
 
 页面快照（`test/fixtures/*.html`）因版权原因不入库，缺快照的用例需要你自备。
 `test/golden/` 是快照的派生物，受同一条限制，所以也不入库——放了快照再跑一次 `dump-md.mjs` 就能重建。
