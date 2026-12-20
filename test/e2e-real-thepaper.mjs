@@ -76,7 +76,7 @@ try {
 
   const checks = [];
   const refs = md.text.match(/!\[[^\]]*\]\(|!\[\[[^\]]+\]\]/g) || [];
-  checks.push(["md 路径 <标题目录>/日期_标题_作者.md", /^[^/]+\/\d{4}\.\d{2}\.\d{2}_[^/]+\.md$/.test(md.filename)]);
+  checks.push(["md 路径 Clipper/<标题目录>/日期_标题_作者.md", /^小红虾\/[^/]+\/\d{4}\.\d{2}\.\d{2}_[^/]+\.md$/.test(md.filename)]);
   checks.push(["frontmatter 来源与真实作者", /^---\n来源: 澎湃新闻\n作者: \S/m.test(md.text)]);
   checks.push(["frontmatter 时间、链接与标签", /时间: \d{4}-\d{2}-\d{2}_/.test(md.text) && /链接: https:\/\/www\.thepaper\.cn\/newsDetail_forward_\d+/.test(md.text) && /tags:\n  - /.test(md.text)]);
   checks.push(["正文有 H1 且保留粗体问答", /^# /m.test(md.text) && md.text.includes("**澎湃新闻：**")]);

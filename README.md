@@ -1,4 +1,4 @@
-# 小红虾 · 剪藏助手
+# 小红虾 · Clipper-Sharpen
 
 > 一个 Chrome / Edge 扩展（Manifest V3）：把小红书笔记、Discuz 论坛帖子（Chiphell / 远景 / 恩山 / 耳机大家坛）、
 > 豆瓣影评与小组话题、少数派文章、什么值得买文章、微信公众号文章、澎湃新闻文章、单篇微博、下厨房菜谱、
@@ -24,7 +24,7 @@
 | 图片 | 按正文出现顺序落盘，扩展名按**真实 MIME** 推，不按 URL 后缀猜 |
 | 视频 | 小红书视频按档位（清晰度）选择；什么值得买的站内视频解密防盗链后落盘 |
 | 评论 | 可选「正文+回复」，楼层、IP 属地、点赞数、被回复对象一并保留 |
-| 命名 | `<标题>/YYYY.MM.DD_<标题>_<作者>.md`；标题中的空白与括号不进路径，作者只留在 MD 文件名；无标题归入 `未命名文件_<作者>_<发布日期>/`，避免不同作者或日期的内容混放 |
+| 命名 | 顶层统一收进默认下载目录下的 `Clipper/`，与浏览器自带下载分开；其下为 `<标题>/YYYY.MM.DD_<标题>_<作者>.md`，标题中的空白与括号不进路径，作者只留在 MD 文件名；无标题归入 `Clipper/未命名文件_<作者>_<发布日期>/`，避免不同作者或日期的内容混放 |
 
 ## 支持的站点
 
@@ -44,9 +44,12 @@
 | 下厨房 | `xiachufang.com` | 菜谱简介、用料表、逐步图、成品图 | 图片剥掉 `?imageView2/…` 取原图；CDN 裸请求即 200，无需 Referer |
 | 蜂鸟摄影 | `m.fengniao.com` / `bbs.fengniao.com` | 作品帖、原图、EXIF、回复 | 支持 `/forum/<id>` 与 `_p<postid>` 永久链接；后台带 Referer 取图，HTML 错误页不会存成 JPG |
 | 色影无忌 | `vision.xitek.com` | 主站资讯、赛事文章与原图 | 只注入 `/news/`；`forum.xitek.com` 当前不可达，未做论坛适配 |
-| ABBS建筑论坛 | `abbs.com.cn` | 建筑帖子、新闻、专题、图片、分页与回复 | 论坛用 Jute `tr.odd` 楼层；新闻 `/news/read.php` 与专题 `/topic/read.php` 也支持；图片升级 HTTPS |
+| ABBS建筑论坛 | `abbs.com.cn` | 建筑帖子、栏目文章、图片、分页与回复 | 论坛用 Jute `tr.odd` 楼层；裸域 / www 的 news、report、topic、books 等一级栏目 `/read.php` 共用文章抽取；`readn.php` 不在支持范围；图片升级 HTTPS |
 | ArchDaily | `archdaily.com` / `archdaily.cn` | 建筑案例、图库、公开音频预览与外部视频链接 | 面板分两行统计正文图片/图库图片，共用一个图片开关；图库存 `gallery/`，公开音频预览存 `media/` |
 | 谷德设计网 | `gooood.cn` | 建筑、景观、室内案例、原图与公开视频 | 图片与视频各有独立下载/跳过开关；腾讯 iframe 经公开 `getinfo` 解析非 DRM MP4 |
+| 今日头条 | `toutiao.com` / `m.toutiao.com` | 图文文章、微头条的正文、图片与话题 | 只认 `/article/<id>` 与 `/w/<id>` 单页；正文播放器不下载，只备 `正文`（不抓评论）；图片带 `x-signature`，原样交给后台代取 |
+
+> 今日头条的 `/article/` 与 `/w/`（微头条）由 `content/toutiao.js` 适配；自动展开播放器的视频页、推荐流和批量列表不归这里管。
 
 > 澎湃音频与视频统一使用标准 Markdown 引用 `![音频 N](./media/文件.mp3)`，
 > 任何支持本地相对路径的阅读器都能直接播放（Obsidian、Typora、VS Code 预览均可）。
@@ -80,7 +83,7 @@
 > 仓库根是**唯一源码**，`dist/` 只是 `build.ps1` 生成的产物镜像，不要在里面改代码。
 > 运行时没有构建步骤（无打包、无外部库）；`build.ps1` 只负责校验清单引用、`node --check`、
 > 重建 `dist/Clipper-Sharpen/` 并打出 `dist/Clipper-Sharpen-<版本>.zip`。
-> 发版：`powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.7.9`。
+> 发版：`powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.0`。
 
 > 升级：替换目录里的文件后，回到扩展页点一下该扩展的刷新按钮。
 
@@ -93,28 +96,33 @@
 | 面板「正文」 | 只存正文与媒体，不带评论 |
 | 面板「正文+回复」 | 正文 + 评论区（含楼中楼一层） |
 | 面板「图片 下载 / 跳过」 | 跳过则只落 md，媒体一个都不抓 |
-| 面板「视频清晰度」 | 档位列表带各档体积，默认选中短边 ≤ 1080P 的最高一档 |
-| 下载中再点胶囊 | 取消本次保存（已落盘的媒体保留，md 仍会写出并标注「已取消」；小红书与 9 个共用 clip-common 的站点均支持） |
+| 面板「视频清晰度」 | 档位列表带各档体积，默认选中短边 ≤ 1080P 的最高**有声**一档；小红书新版把 1080P/2K/4K 放在无声 fMP4 里（音频单独拆流），面板会在这些档位标「无声」，只有 720P 渐进 mp4 带 AAC 时默认就落在它上面 |
+| 下载中再点胶囊 | 取消本次保存（已落盘的媒体保留，md 仍会写出并标注「已取消」；小红书与 10 个共用 clip-common 的站点均支持） |
 
 **不提供批量下载。** 批量要连点几十个详情页、还要写盘权限，对站点不友好，也容易把账号送进风控。
+
+### 下载目录
+
+默认保存在浏览器默认下载目录的 `Clipper/` 子目录下，与浏览器自带下载分开。在设置页「下载目录」里点「选择自定义文件夹…」并授权一个文件夹后，后续保存直接写入 `<所选文件夹>/<标题>/…`（不再额外套一层 `Clipper/`）；点「恢复默认」可切回。自选目录通过 File System Access API 写入，需要浏览器允许读取各站点媒体地址（manifest 的 `host_permissions`）；不再使用时切回默认即可。
 
 ## 产物形态
 
 ```
-S101峡谷两日游/
-├── 2026.08.03_S101峡谷两日游_张三.md
-├── 2026.08.03_S101峡谷两日游-comments.json
-├── images/
-│   ├── 2026.08.03_S101峡谷两日游-01.png
-│   └── 2026.08.03_S101峡谷两日游-02.jpg
-├── media/
-│   └── 2026.08.03_S101峡谷两日游-01.mp4
-└── comments/
-    ├── 2026.08.03_S101峡谷两日游-01-c1.png
-    └── 2026.08.03_S101峡谷两日游-01-c2.png
+Clipper/
+└── S101峡谷两日游/
+    ├── 2026.08.03_S101峡谷两日游_张三.md
+    ├── 2026.08.03_S101峡谷两日游-comments.json
+    ├── images/
+    │   ├── 2026.08.03_S101峡谷两日游-01.png
+    │   └── 2026.08.03_S101峡谷两日游-02.jpg
+    ├── media/
+    │   └── 2026.08.03_S101峡谷两日游-01.mp4
+    └── comments/
+        ├── 2026.08.03_S101峡谷两日游-01-c1.png
+        └── 2026.08.03_S101峡谷两日游-01-c2.png
 ```
 
-所有站点共用这套结构。`comments/` 示例中的 `01` 是所属一级评论序号，二级评论沿用所属一级评论的序号；`cN` 是整篇内容内全局递增的评论图序号，不按单条评论重置。
+所有站点共用这套结构，全部落在浏览器默认下载目录下的 `Clipper/` 里，不和 Edge / Chrome 自带下载混放。`comments/` 示例中的 `01` 是所属一级评论序号，二级评论沿用所属一级评论的序号；`cN` 是整篇内容内全局递增的评论图序号，不按单条评论重置。
 
 ```yaml
 ---
@@ -212,7 +220,7 @@ PW=… PW_EXE=… node test/e2e-real-xitek.mjs https://vision.xitek.com/news/202
 # ABBS：100 张 HTTPS 图片、分页与回复
 PW=… PW_EXE=… node test/e2e-real-abbs.mjs "https://www.abbs.com.cn/bbs/post/view?bid=52&id=341741224&sty=1&tpg=1&age=100"
 
-# ABBS 新闻 / 专题；蜂鸟桌面桥接
+# ABBS 各资讯栏目；蜂鸟桌面桥接
 PW=… PW_EXE=… node test/e2e-real-abbs-articles.mjs
 PW=… PW_EXE=… node test/fengniao-desktop.mjs
 
@@ -224,14 +232,14 @@ PW=… PW_EXE=… node test/e2e-real-architecture.mjs
 
 ## 公众号
 
-单篇手动剪藏，落盘结构与其它站点完全一致：`<标题>/` 目录下 `YYYY.MM.DD_标题_公众号名.md`
+单篇手动剪藏，落盘结构与其它站点完全一致：`Clipper/<标题>/` 目录下 `YYYY.MM.DD_标题_公众号名.md`
 配 `images/`。批量抓取、历史文章导入、订阅推送都不在本扩展范围内——微信对批量抓取有明确条款，
 这条线不碰。
 
 ## 项目结构
 
 ```
-manifest.json          MV3 清单：15 个 content script / 17 个站点 + 一个 service worker
+manifest.json          MV3 清单：16 个 content script / 18 个站点 + 一个 service worker
 js/
   background.js        消息路由、IndexedDB 暂存、小红书取数与组装
   rn-format.js         命名 / frontmatter / 图文混排 / 清晰度档位，所有站点共用
@@ -246,9 +254,10 @@ content/
   dom-to-md.js         通用 DOM → Markdown 与图片占位
   fengniao.js          蜂鸟摄影移动帖：楼主楼层、EXIF 与分页
   xitek.js             色影无忌主站文章
-  abbs.js              ABBS：论坛、新闻、专题、HTTPS 图片与分页
+  abbs.js              ABBS：论坛、各资讯栏目、HTTPS 图片与分页
   archdaily.js         ArchDaily：公开正文接口与完整项目图库
   gooood.js            谷德：safe-html、CDN 原图与腾讯公开视频
+  toutiao.js           今日头条：文章 / 微头条的正文、图片与话题（不抓评论）
   sspai.js|css         少数派：含防盗链处理
   smzdm.js|css         什么值得买：含 MIME 还原与视频解密
   weibo.js|css         微博：单篇图文，图片升级到 `/large/` 原图
@@ -314,6 +323,16 @@ done
 ```
 
 `e2e-real-*` 要真页面（会撞风控），`regress-discuz` 要一个旧版扩展目录做基线，两者不在上面这条里。
+
+今日头条有两个离线用例（不碰真站）：
+
+```bash
+node test/unit-toutiao.mjs        # manifest 注入范围 / 适配器匹配 / 标题与链接归一
+node test/unit-media-hosts.mjs    # fetchMedia 白名单放行 *.toutiaoimg.com
+node test/e2e-toutiao-snapshot.mjs # 用自己保存的头条快照跑完整剪藏链路（放 test/fixtures/toutiao-*.html）
+```
+
+共享胶囊（clip-common）的定位回归：`node test/clip-place.mjs`（合成页含隐藏 h1 + 吸顶页头 + 右侧交互元素，验证胶囊只认可见锚点、与网页按钮相撞时在竖直方向让到最近的空位）。
 不传 `PW_EXE` 时，所有 Playwright 用例默认指到 `chromium-1243/chrome-win64/chrome.exe`——
 本机只装了完整 chromium、没装 headless shell，漏了这个默认值会报 `Executable doesn't exist`。
 
@@ -351,8 +370,13 @@ node test/dump-md.mjs           # 重建基准（改之前先跑，确认改动�
 | 项 | 内容 | 用途 |
 |---|---|---|
 | `permissions` | `downloads` / `scripting` / `storage` / `declarativeNetRequestWithHostAccess` | 落盘；在小红书页 MAIN 世界取原始 note；记住面板选项；只给豆瓣、微博、蜂鸟图床补 `Referer` 请求头（三条静态规则见 `rules/`） |
-| `host_permissions` | `*.xiaohongshu.com` / `*.doubanio.com` / `*.sinaimg.cn` / `cdnfile.sspai.com` / `cdn-static.sspai.com` / `vv.video.qq.com` / `bbs.qn.img-space.com` | 小红书取数；豆瓣、微博与蜂鸟图床代取；腾讯 `getinfo` 仅用于谷德公开视频 |
-| `content_scripts` | 17 个站（见上表） | 只在对应页面注入胶囊与适配层，不额外申请 host 权限 |
+| `host_permissions` | 27 条，分两组（逐条见下） | 默认模式 8 条：小红书取数，豆瓣 / 微博 / 蜂鸟 / 少数派图床与头条带签名图片由后台代取，腾讯 `getinfo` 仅用于谷德公开视频；自选下载目录 19 条：设置页选了自定义文件夹后，后台要直接取回各站点的图片 / 视频字节再写入该目录；切回默认目录即不再使用 |
+| `content_scripts` | 18 个站（见上表） | 只在对应页面注入胶囊与适配层；站点媒体域名按需列入下面的 `host_permissions`，仅供自选目录模式取字节 |
+
+`host_permissions` 逐条对应 `manifest.json`：
+
+- 默认模式（8）：`*.xiaohongshu.com` / `*.doubanio.com` / `*.sinaimg.cn` / `cdnfile.sspai.com` / `cdn-static.sspai.com` / `vv.video.qq.com` / `bbs.qn.img-space.com` / `*.toutiaoimg.com`
+- 自选下载目录（19）：`*.xhscdn.com` / `*.qpic.cn` / `*.qlogo.cn` / `*.thepaper.cn` / `*.chuimg.com` / `*.xiachufang.com` / `*.adsttc.com` / `*.archdaily.com` / `*.archdaily.cn` / `*.gooood.cn` / `*.zdmimg.com` / `*.smzdm.com` / `*.chiphell.com` / `*.pcbeta.com` / `*.right.com.cn` / `*.erji.net` / `*.abbs.com.cn` / `*.xitek.com` / `*.qq.com`（谷德腾讯视频 `getinfo` 返回的 CDN）
 
 ## 免责声明
 

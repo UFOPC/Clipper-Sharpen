@@ -36,9 +36,11 @@
     }, 4000);
   }
 
-  /* 条数来自后台返回的 res.failed，取消不算失败。 */
-  function showWriteFailure(container, count) {
-    showBrandText(container, "失败 " + count);
+  /* 条数来自后台返回的 res.failed，取消不算失败。
+   * 自定义下载目录权限失效时后台会回明确原因，胶囊直接提示「目录未授权」，
+   * 比只显示「失败 3」更能让用户知道去设置页点一下重新授权。 */
+  function showWriteFailure(container, count, note) {
+    showBrandText(container, note || ("失败 " + count));
   }
 
   function wait(ms = 600) {
@@ -101,6 +103,7 @@
     setTimeout(injectOnce, 300);
 
     let writeFailed = 0;
+    let writeFailureNote = "";
     let writeError = false;
     try {
       if (withComment && !loggedOut) await expandAllComments();
@@ -120,7 +123,10 @@
          * （响应里没有 error 字段），必须自己看 failed。
          * 取消保持静默恢复，不当错误弹。 */
         const res = await ask({ type: "download", downloadId });
-        if (res && res.failed && res.failed.length && !res.cancelled) writeFailed = res.failed.length;
+        if (res && res.failed && res.failed.length && !res.cancelled) {
+          writeFailed = res.failed.length;
+          if (res.failed.some((file) => /自定义下载目录未授权/.test(String((file && file.error) || "")))) writeFailureNote = "目录未授权";
+        }
       }
     } catch (error) {
       /* 抛错 ≠ 取消。取消是用户按的，cancelled 已置位，静默恢复按钮就行；
@@ -134,7 +140,11 @@
     } finally {
       setDownloading(downloadId, false);
       // 放在按钮恢复显示之后再说，否则提示就写在隐藏状态里，用户看不见
-      if (writeFailed) showWriteFailure(container, writeFailed);
+      if (writeFailed) {
+        showWriteFailure(container, writeFailed, writeFailureNote);
+        /* 自定义目录授权失效时直接把设置页打开，用户在那儿点一下重新选择文件夹即可。 */
+        if (writeFailureNote) ask({ type: "open-settings" }).catch(() => {});
+      }
       else if (writeError) showBrandText(container, "失败");
     }
   }
@@ -263,9 +273,16 @@
 
     list.forEach((item, index) => {
       const row = document.createElement("div");
-      row.className = "xhx-opt" + (index === defaultIndex ? " is-on" : "");
+      row.className = "xhx-opt" + (index === defaultIndex ? " is-on" : "") + (item.silent ? " is-silent" : "");
       row.innerHTML = '<span class="dot"></span><span class="txt"><span class="res"></span><span class="size"></span></span>';
       row.querySelector(".res").textContent = item.res;
+      const sizeEl = row.querySelector(".size");
+      if (item.silent) {
+        /* 新版小红书的 fMP4 高分辨率档只有画面，音频拆在独立音频流里；
+         * 下载单文件会无声，所以在档位上直接标出来，别让用户默默选到无声档。 */
+        sizeEl.textContent = "无声";
+        row.title = "该档位没有音轨（处理后的单文件会无声）；要声音请选未标「无声」的档位";
+      }
       row.onclick = (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -279,8 +296,8 @@
       probeSize(item.url).then((size) => {
         if (!size) return;
         const readable = filesize.filesize(size);
-        row.title = readable;
-        row.querySelector(".size").textContent = readable;
+        row.title = item.silent ? readable + " · 该档位没有音轨，下载后无声" : readable;
+        sizeEl.textContent = item.silent ? readable + " · 无声" : readable;
       }).catch(() => {});
     });
 

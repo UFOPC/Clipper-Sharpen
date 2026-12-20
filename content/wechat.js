@@ -7,12 +7,13 @@
  *   引用   ![1](./images/…)
  *   frontmatter  来源 / 作者 / 时间 / 类型 / 链接
  *
- * 结构要点（2026-11 实测）：
- *   标题  #activity-name（内有 span.js_title_inner）
- *   号名  #js_name
- *   时间  #publish_time 文本形如「2026年3月25日 21:19」，**原样保留**，不转日期对象
- *   正文  #js_content
- *   图片  <img data-src="https://mmbiz.qpic.cn/…">，src 是占位图，必须取 data-src
+ * 结构要点（2026-12 实测，两套模板）：
+ *   普通图文：标题 #activity-name、号名 #js_name、正文 #js_content、
+ *             图片 <img data-src="https://mmbiz.qpic.cn/…">（src 是占位图）
+ *   图片消息：.share_content_page > #page_top_area 轮播原图，每张挂在
+ *             .swiper_item[data-src]；#js_content 只有 #js_image_content
+ *             （h1.rich_media_title + #js_image_desc），没有正文图片
+ *   时间  #publish_time 普通图文是「2026年3月25日 21:19」，图片消息只写「10月17日」
  *   防盗链  裸请求即 200（实测 612 KB image/png），不需要 Referer，也不需要抓字节再转存
  */
 (() => {
@@ -38,17 +39,35 @@
   /* ---------------- 取数 ---------------- */
 
   function meta() {
-    const title = squash(document.querySelector("#activity-name")?.textContent || document.title.split(/[-_|]/)[0]);
-    const account = squash(document.querySelector("#js_name")?.textContent);
+    const title = squash(
+      document.querySelector("#activity-name")?.textContent ||
+      document.querySelector("#js_image_content h1.rich_media_title")?.textContent ||
+      document.querySelector('meta[property="og:title"]')?.content ||
+      document.title.split(/[-_|]/)[0]
+    );
+    const account = squash(
+      document.querySelector("#js_name")?.textContent ||
+      document.querySelector("#js_wx_follow_nickname .nickNameSpan")?.textContent ||
+      document.querySelector("#js_wx_follow_nickname")?.textContent
+    );
     const published = squash(document.querySelector("#publish_time")?.textContent);
     const body = document.querySelector("#js_content");
     return { title, account, published, body };
   }
 
   function pubDate(text) {
-    const m = String(text || "").match(/(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+    const s = String(text || "");
+    let m = s.match(/(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    /* 图片消息只显示「10月17日」，当年文章不带年份。月日比今天还晚只能是去年，
+     * 推回一年，避免跨年时把旧文章写成未来的日期。 */
+    m = s.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
     if (!m) return null;
-    return new Date(+m[1], +m[2] - 1, +m[3]);
+    const now = new Date();
+    const guess = new Date(now.getFullYear(), +m[1] - 1, +m[2]);
+    return guess.getTime() > now.getTime() + 86400000
+      ? new Date(now.getFullYear() - 1, +m[1] - 1, +m[2])
+      : guess;
   }
 
   /* 扩展名从 URL 判：公众号图片是 <…>/sz_mmbiz_png/<hash>/640?wx_fmt=png&from=appmsg，
@@ -75,6 +94,24 @@
     const src = img.getAttribute("src") || "";
     if (/^https?:\/\/mmbiz/i.test(src)) return src;
     return "";
+  }
+
+  /* 图片消息的原图地址。真正的轮播在 #page_top_area 里，每张图是一个带
+   * data-src 的 .swiper_item；里面 <img src> 是带水印的小图，不是原图，不能取。
+   * 隐藏的 #img_swiper_placeholder 里还有一份首图占位，必须跳过，
+   * 否则同一张图会被登记两次。 */
+  function pictureUrls() {
+    const list = [];
+    const seen = new Set();
+    const items = document.querySelectorAll("#page_top_area .swiper_item[data-src], .share_content_page .swiper_item[data-src]");
+    for (const item of items) {
+      if (item.closest && item.closest("#img_swiper_placeholder")) continue;
+      const raw = item.getAttribute("data-src") || "";
+      if (!/^https?:\/\//i.test(raw) || seen.has(raw)) continue;
+      seen.add(raw);
+      list.push(raw);
+    }
+    return list;
   }
 
   /* ---------------- 正文转 Markdown ---------------- */
@@ -167,7 +204,33 @@
       }
       : null;
 
-    const markdown = toMarkdown(body, onImage);
+    /* 图片消息与普通图文是两套 DOM：
+     * - 普通图文：正文全在 #js_content 里，按 DOM 顺序 walk；
+     * - 图片消息：#js_image_content 里只有标题和（可能没有的）说明，#js_content 后面还接着
+     *   赞赏、专辑、修改时间等界面文案；原图在顶部轮播的 .swiper_item[data-src]。
+     *   因此只取说明段（没有说明就只取图），并把轮播里的原图按顺序写出来。
+     *   注意判据必须是 #js_image_content：图片消息可以没有 #js_image_desc。 */
+    const picture = !!body.querySelector("#js_image_content");
+    const desc = body.querySelector("#js_image_desc");
+    let markdown;
+    if (picture) {
+      const parts = [];
+      let offset = 0;
+      if (onImage) {
+        for (const src of pictureUrls()) {
+          const md = onImage(src, offset++);
+          if (md) parts.push(md);
+        }
+      }
+      if (desc) {
+        const descOnImage = onImage ? (src) => onImage(src, offset++) : null;
+        const text = toMarkdown(desc, descOnImage);
+        if (text) parts.push(text);
+      }
+      markdown = parts.join("\n\n");
+    } else {
+      markdown = toMarkdown(body, onImage);
+    }
     const files = media.map((item) => ({
       filename: dir + item.path,
       url: item.url,
@@ -276,7 +339,11 @@
     };
 
     const renderHint = () => {
-      const n = document.querySelectorAll("#js_content img").length;
+      const imageContent = document.querySelector("#js_content #js_image_content");
+      const desc = document.querySelector("#js_image_desc");
+      const n = imageContent
+        ? pictureUrls().length + (desc ? desc.querySelectorAll("img").length : 0)
+        : document.querySelectorAll("#js_content img").length;
       countEl.textContent = n ? `${n} 张` : "无";
     };
 

@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -149,16 +149,16 @@ assert.equal(bodyMedia.length, 2, "images/ 与 media/ 只收正文媒体");
 assert.equal(commentMedia.length, 3, "comments/ 收全部一级、二级评论图");
 assert.equal((markdownFile.text.match(/!\[\d+\]/g) || []).length, 2, "正文媒体引用数必须等于正文媒体文件数");
 assert.ok(markdownFile.text.includes("\n类型: 图文\n"), "只有图时类型是「图文」");
-assert.ok(withComments.some((file) => file.filename === "标题/2025.11.01_标题-comments.json"), "评论 JSON 必须落在标题目录根部");
-assert.equal(markdownFile.filename, "标题/2025.11.01_标题_作者.md", "取消作者目录，MD 保留作者且不带额外结尾连字符");
+assert.ok(withComments.some((file) => file.filename === "Clipper/标题/2025.11.01_标题-comments.json"), "评论 JSON 必须落在Clipper 顶下的标题目录根部");
+assert.equal(markdownFile.filename, "Clipper/标题/2025.11.01_标题_作者.md", "独立顶层目录下 MD 保留作者且不带额外结尾连字符");
 assert.deepEqual(bodyMedia.map((file) => file.filename), [
-  "标题/images/2025.11.01_标题-01.webp",
-  "标题/images/2025.11.01_标题-02.jpg",
+  "Clipper/标题/images/2025.11.01_标题-01.webp",
+  "Clipper/标题/images/2025.11.01_标题-02.jpg",
 ]);
 assert.deepEqual(commentMedia.map((file) => file.filename), [
-  "标题/comments/2025.11.01_标题-01-c1.png",
-  "标题/comments/2025.11.01_标题-01-c2.png",
-  "标题/comments/2025.11.01_标题-02-c3.png",
+  "Clipper/标题/comments/2025.11.01_标题-01-c1.png",
+  "Clipper/标题/comments/2025.11.01_标题-01-c2.png",
+  "Clipper/标题/comments/2025.11.01_标题-02-c3.png",
 ], "二级评论继承一级评论序号，cN 全局递增且不撞名");
 assert.equal(new Set(commentMedia.map((file) => file.filename)).size, 3, "评论图路径必须唯一");
 assert.ok(commentMedia.every((file) => !file.filename.includes("-00-")), "root 不得因 saveData 丢字段而落入 00 段");
@@ -219,9 +219,9 @@ setState({ ...videoNote, imageList: [baseNote.imageList[0], baseNote.imageList[1
 await route({ type: "saveData", downloadId: "note1", rnOnly: true });
 const withCovers = values.get("note1:rn").files;
 assert.deepEqual(withCovers.filter((file) => file.url).map((file) => file.filename), [
-  "标题/images/2025.11.01_标题-01.webp",
-  "标题/images/2025.11.01_标题-02.jpg",
-  "标题/media/2025.11.01_标题-01.mp4",
+  "Clipper/标题/images/2025.11.01_标题-01.webp",
+  "Clipper/标题/images/2025.11.01_标题-02.jpg",
+  "Clipper/标题/media/2025.11.01_标题-01.mp4",
 ], "视频笔记默认保留 imageList 封面，并追加所选视频");
 const withCoversMd = withCovers.find((file) => file.mime === "text/markdown").text;
 assert.equal((withCoversMd.match(/!\[\d+\]/g) || []).length, 3, "两张封面和一路视频有三条正文引用");
@@ -230,7 +230,7 @@ assert.ok(withCoversMd.includes("\n类型: 图文+视频\n"), "保留封面时�
 await route({ type: "saveData", downloadId: "note1", rnOnly: true, skipMedia: true });
 const videoOnly = values.get("note1:rn").files;
 assert.deepEqual(videoOnly.filter((file) => file.url).map((file) => file.filename), [
-  "标题/media/2025.11.01_标题-01.mp4",
+  "Clipper/标题/media/2025.11.01_标题-01.mp4",
 ], "视频贴选择封面「跳过」后只去掉封面，不影响视频");
 const videoOnlyMd = videoOnly.find((file) => file.mime === "text/markdown").text;
 assert.equal((videoOnlyMd.match(/!\[\d+\]/g) || []).length, 1, "跳过封面后只有一条正文视频引用");
@@ -278,8 +278,8 @@ const imageLines = cleanedMd.text.split("\n").filter((line) => line.startsWith("
 assert.equal(imageLines.length, 2, "两张图都要有引用");
 assert.ok(imageLines.every((line) => !line.includes(" ")), "引用里不能留裸空格：" + imageLines[0]);
 assert.ok(imageLines.every((line) => line.includes("images/2025.11.01_标题带空格-")), "标题应去掉空白与括号：" + imageLines[0]);
-assert.ok(cleanedFiles.every((file) => file.filename.startsWith("标题带空格/")), "所有产物只落在清洗后的标题目录");
-assert.equal(cleanedMd.filename, "标题带空格/2025.11.01_标题带空格_作者.md");
+assert.ok(cleanedFiles.every((file) => file.filename.startsWith("Clipper/标题带空格/")), "所有产物只落在Clipper 顶下清洗后的标题目录");
+assert.equal(cleanedMd.filename, "Clipper/标题带空格/2025.11.01_标题带空格_作者.md");
 assert.ok(cleanedMd.text.includes("# 标题 （带） [空格]"), "清洗只作用于路径，不改 MD 里的原始标题");
 
 /* 无标题笔记使用作者与发布日期兜底目录，不能散落下载根目录。 */
@@ -287,11 +287,11 @@ setState({ ...baseNote, title: "" });
 await route({ type: "clearData", downloadId: "note1" });
 await route({ type: "saveData", downloadId: "note1", rnOnly: true });
 const untitled = values.get("note1:rn").files;
-assert.ok(untitled.every((file) => file.filename.startsWith("未命名文件_作者_2025.11.01/")), "无标题时所有产物进入带作者和日期的兜底目录");
+assert.ok(untitled.every((file) => file.filename.startsWith("Clipper/未命名文件_作者_2025.11.01/")), "无标题时所有产物进入Clipper 顶下带作者和日期的兜底目录");
 assert.deepEqual(untitled.map((file) => file.filename), [
-  "未命名文件_作者_2025.11.01/images/2025.11.01-01.webp",
-  "未命名文件_作者_2025.11.01/images/2025.11.01-02.jpg",
-  "未命名文件_作者_2025.11.01/2025.11.01_作者.md",
+  "Clipper/未命名文件_作者_2025.11.01/images/2025.11.01-01.webp",
+  "Clipper/未命名文件_作者_2025.11.01/images/2025.11.01-02.jpg",
+  "Clipper/未命名文件_作者_2025.11.01/2025.11.01_作者.md",
 ]);
 assert.ok(untitled[2].text.includes("# 未命名文件"), "无标题时正文 H1 使用同一个兜底名");
 

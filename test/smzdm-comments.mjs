@@ -58,6 +58,7 @@ await page.addInitScript(() => {
 
 await page.goto("https://post.smzdm.com/p/a4qpgkgx/", { waitUntil: "domcontentloaded" });
 await page.addScriptTag({ content: read("js/rn-format.js") });
+await page.addScriptTag({ content: read("content/dom-to-md.js") });
 await page.addScriptTag({ content: read("content/smzdm.js") });
 await page.waitForSelector(".xhx-zdm-slot", { timeout: 5000 });
 

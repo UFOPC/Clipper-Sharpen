@@ -1,6 +1,7 @@
 /* ABBS Jute Forum 公开帖：tr.odd 为楼层，span.javascript 为正文。 */
 (() => {
-  const MATCH = /^\/(?:bbs\/post\/view|news\/read\.php|topic\/read\.php)$/;
+  /* 资讯栏目共用 read.php 模板；只认一级栏目，勿顺带匹配 readn.php。 */
+  const MATCH = /^\/(?:bbs\/post\/view|[^/]+\/read\.php)$/;
   const MAX_PAGES = 20;
   const squash = globalThis.__XHX_DOM.squash;
   const clean = (value) => String(value || "").replace(/\r/g, "").replace(/\u00a0/g, " ")

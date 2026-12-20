@@ -1,4 +1,4 @@
-小红虾 · 剪藏助手 (Clipper-Sharpen)
+小红虾 · Clipper-Sharpen
 Copyright 2026 AiNoMad
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
@@ -11,9 +11,11 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
   setting.html
   js/*
   content/*
+  rules/*
   icons/*
   test/*
   README.md
+  README.en.md
 
 第三方依赖 / Third-party dependencies
 -------------------------------------

@@ -1,5 +1,6 @@
 /* Clipper-Sharpen 命名与 Markdown 规范（供 background service worker 与 content scripts 共用）
- * 目录：<标题>/，无标题时使用 未命名文件_<作者>_<发布日期>/；标题中的空白与括号不进目录名或文件名。
+ * 顶层：所有产物收在浏览器默认下载目录下的「Clipper/」里，与浏览器内置下载分开；
+ *       目录：Clipper/<标题>/，无标题时使用 Clipper/未命名文件_<作者>_<发布日期>/；标题中的空白与括号不进目录名或文件名。
  * 文件：MD <YYYY.MM.DD_标题_作者>.md；评论 <YYYY.MM.DD_标题>-comments.json。
  * 媒体：images|media/<YYYY.MM.DD_标题>-NN.ext；评论图 comments/<YYYY.MM.DD_标题>-NN-cN.ext。
  * MD：frontmatter(来源/作者/时间/类型/链接/tags) + # 标题 + 正文 + ![N](./N.ext)；视频同用图片语法，Obsidian 按扩展名渲染成可播放的播放器
@@ -78,12 +79,15 @@
 
   /* 四站共用同一组路径，不再各自拼作者目录或媒体文件名。
    * MD 主干含作者；其余产物一律使用不带作者的 mediaStem。 */
+  /* 顶层目录名：浏览器下载 API 只能给相对默认下载目录的路径，所以用一个固定根目录
+   * 把小红虾的产物和 Edge/Chrome 自带下载隔开，不混在下载根目录里。 */
+  const DOWNLOAD_ROOT = "Clipper";
   function layout(title, nick, ms) {
     const named = !!(titleName(title) || nickName(nick));
     const stem = named ? base(title, nick, ms) : "未命名文件";
     const mediaStem = named ? assetBase(title, ms) : "未命名文件";
     const directory = dir(title, nick, ms);
-    const prefix = directory ? directory + "/" : "";
+    const prefix = [DOWNLOAD_ROOT, directory].filter(Boolean).join("/") + "/";
     return {
       prefix,
       stem,
@@ -135,10 +139,33 @@
     return out;
   }
 
+  /* 判断一个 stream 档位有没有音轨。
+   * 小红书新版把高分辨率放在 fMP4（format: "fmp4"）里，只有画面，音频拆到
+   * media_v2.audio_stream；这种档位 audioBitrate/audioDuration/audioChannels 都是 0。
+   * 真正带声音的是另一条 format: "mp4" 的渐进流（如 EF4，audioCodec: "aac"）。
+   * 返回值：true 有音轨，false 明确无音轨，null 旧数据结构没有音轨字段（当有音轨处理）。 */
+  function streamHasAudio(item) {
+    if (!item || typeof item !== "object") return null;
+    const marked =
+      "audioBitrate" in item || "audio_bitrate" in item ||
+      "audioDuration" in item || "audio_duration" in item ||
+      "audioChannels" in item || "audio_channels" in item ||
+      "audioCodec" in item || "audio_codec" in item;
+    if (!marked) return null;
+    const codec = typeof item.audioCodec === "string" ? item.audioCodec.trim().toLowerCase()
+      : typeof item.audio_codec === "string" ? item.audio_codec.trim().toLowerCase() : "";
+    if (codec && codec !== "none") return true;
+    if (Number(item.audioBitrate || item.audio_bitrate) > 0 ||
+        Number(item.audioDuration || item.audio_duration) > 0 ||
+        Number(item.audioChannels || item.audio_channels) > 0) return true;
+    return false;
+  }
+
   /* 把 note.video.media.stream 摊平成可选档位表。
-   * 规则与 background 内联选择器一致：摊平各编码 → 按「宽x高」去重（同分辨率留码率高的）→ 像素降序。
-   * 排序键里的 rank 必须与 background 的 avgBitrate||videoBitrate||bitrate||size 链保持同序，
-   * 否则「默认档」会和「不选时后台自己挑的那档」不是同一个 URL。
+   * 规则：摊平各编码 → 按「宽x高」去重 → 像素降序。
+   * 同分辨率里「有声」优先于「无声」：新版 fMP4 的码率数字往往比渐进 mp4 高，
+   * 如果只按码率留一条，720P 的有声 mp4 会被同分辨率的无声 fMP4 吃掉。
+   * 排序键里的 rank 与 background 的 avgBitrate||videoBitrate||bitrate||size 保持同序。
    */
   function videoOptions(stream) {
     const list = stream && typeof stream === "object" ? stream : {};
@@ -156,16 +183,20 @@
         const px = width * height;
         const rank =
           Number(item.avgBitrate) || Number(item.videoBitrate) || Number(item.bitrate) || Number(item.size) || 0;
+        const audio = streamHasAudio(item);
+        const pref = audio === false ? 0 : 1;
         const key = px > 0 ? width + "x" + height : "u:" + url;
         const prev = seen[key];
         if (prev) {
-          if (rank > prev.rank) {
+          if (pref > prev.pref || (pref === prev.pref && rank > prev.rank)) {
             prev.url = url;
             prev.rank = rank;
+            prev.pref = pref;
+            prev.audio = audio;
           }
           continue;
         }
-        const entry = { url, width, height, px, rank };
+        const entry = { url, width, height, px, rank, pref, audio };
         seen[key] = entry;
         out.push(entry);
       }
@@ -175,6 +206,7 @@
       url: e.url,
       width: e.width,
       height: e.height,
+      silent: e.audio === false,
       res: e.px > 0 ? e.width + "×" + e.height : "未知尺寸",
     }));
   }
@@ -247,16 +279,21 @@
     return lines.join("\n");
   }
 
-  /* 默认档：短边 ≤ cap 的最高一档。
+  /* 默认档：短边 ≤ cap 的最高「有声」档。
    * 竖屏的 1080P 就是 1080×1920，所以按短边判；按高判会把 1080×1920 一起踢掉，只剩 720P。
+   * 有声档优先（silent !== true）：新版小红书 1080P/4K 是无声 fMP4，只有 720P 渐进 mp4
+   * 带音轨，默认若只看分辨率会默默落进无声档——用户拿到的视频没有声音。
+   * 没有任何有声档时退回旧逻辑；全是有声档时行为与旧逻辑完全一致。
    * 全是大档（没有 ≤cap 的）退最小那档；尺寸未知的不参与判断，整表都未知就退回第一档。 */
   function pickDefaultQuality(list, cap = 1080) {
     const arr = Array.isArray(list) ? list : [];
     if (!arr.length) return -1;
+    const withAudio = arr.map((it, i) => i).filter((i) => arr[i] && arr[i].silent !== true);
+    const candidates = withAudio.length ? withAudio : arr.map((it, i) => i);
     const sized = (it) => it && it.width > 0 && it.height > 0;
-    if (!arr.some(sized)) return 0;
-    const i = arr.findIndex((it) => sized(it) && Math.min(it.width, it.height) <= cap);
-    return i >= 0 ? i : arr.length - 1;
+    if (!candidates.some((i) => sized(arr[i]))) return candidates[0];
+    const found = candidates.find((i) => sized(arr[i]) && Math.min(arr[i].width, arr[i].height) <= cap);
+    return found !== undefined ? found : candidates[candidates.length - 1];
   }
 
   /* ---------------- 失败注记 ----------------
@@ -367,5 +404,5 @@
     };
   }
 
-  globalThis.__RN = { name, dateParts, base, assetBase, dir, layout, mediaPath, commentPath, rel, kindOf, markdown, frontmatter, videoOptions, pickDefaultQuality, commentsMarkdown, fetchFailNote, writeFailNote, tickLoop };
+  globalThis.__RN = { downloadRoot: DOWNLOAD_ROOT, name, dateParts, base, assetBase, dir, layout, mediaPath, commentPath, rel, kindOf, markdown, frontmatter, videoOptions, pickDefaultQuality, streamHasAudio, commentsMarkdown, fetchFailNote, writeFailNote, tickLoop };
 })();

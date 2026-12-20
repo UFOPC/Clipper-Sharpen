@@ -317,7 +317,7 @@ if (extId) {
     `版本号与 manifest 一致（应为 v${manifest.version}）`
   );
   const tree = await opt.locator('section[aria-label="下载目录结构"] pre').textContent();
-  ok(tree.includes("标题/") && !tree.includes("作者 / 标题"), "设置页目录树不再展示作者一级目录");
+  ok(tree.includes("Clipper/") && tree.includes("标题/") && !tree.includes("作者 / 标题"), "设置页目录树展示独立顶层 Clipper/ 与标题目录，不展示作者目录");
   ok(tree.includes("images/") && tree.includes("media/") && tree.includes("comments/"), "设置页展示三个真实媒体子目录");
   ok(tree.includes("_作者.md") && tree.includes("-comments.json") && tree.includes("-01-c1.png"), "设置页文件名示例与真实命名一致");
   await opt.close();

@@ -76,6 +76,8 @@ const shouldPass = [
   "https://sqcwsp-vod.smzdm.com/x.mp4",
   "https://imgpai.thepaper.cn/newspublish/x.jpg",
   "https://i2.chuimg.com/x.jpg",
+  "https://p3-sign.toutiaoimg.com/tos-cn-i-ezhpy3drpa/b326066a30.jpg~tplv-obj:1080:1439.image?_iz=97245&x-signature=abc%3D",
+  "https://p6.toutiaoimg.com/origin/tos-cn-i-axegupay5k/aa5ed3207cbe4ff898c2156024d6a46d",
 ];
 for (const url of shouldPass) {
   check(`放行 ${new URL(url).hostname}`, allowed(url) === true, url);
@@ -106,6 +108,8 @@ const lookalikes = [
   "https://doubanio.com.evil.com/x.jpg",  /* 后缀在后面 */
   "https://notdoubanio.com/x.jpg",
   "https://fake.sinaimg.cn.evil.com/x.jpg",
+  "https://p3-sign.toutiaoimg.com.evil.com/x.jpg",
+  "https://evil-toutiaoimg.com/x.jpg",
 ];
 for (const url of lookalikes) {
   check(`不放行同形域名 ${new URL(url).hostname}`, allowed(url) === false, String(allowed(url)));

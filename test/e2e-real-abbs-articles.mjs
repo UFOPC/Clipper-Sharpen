@@ -1,4 +1,4 @@
-/* ABBS 新闻 / 专题公开文章实页回归。 */
+/* ABBS 各资讯栏目公开文章实页回归。 */
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 const pw = await import(process.env.PW ? pathToFileURL(path.resolve(process.env.PW)).href : "playwright");
@@ -8,6 +8,7 @@ const browser = await chromium.launch(process.env.PW_EXE ? { executablePath: pro
 const failures = [];
 
 async function run(target, expected) {
+  console.log("\n" + expected.title);
   const page = await browser.newPage();
   await page.addInitScript(() => {
     window.__SENT = [];
@@ -53,11 +54,26 @@ async function run(target, expected) {
 }
 
 try {
-  await run("https://www.abbs.com.cn/news/read.php?cate=3&recid=38549", {
-    title: "青木淳设计“连衣裙”LV旗舰店", text: "建筑花边", images: 9,
+  await run("https://abbs.com.cn/news/read.php?cate=3&recid=38550", {
+    title: "亚历克西斯·多尼尔设计巴厘岛环形别墅", text: "欧玛-普拉纳", images: 5,
+  });
+  await run("https://abbs.com.cn/report/read.php?cate=1&recid=38435", {
+    title: "雷蒙德·胡德定义20世纪初美国摩天楼", text: "沮丧和负债", images: 8,
+  });
+  await run("https://abbs.com.cn/books/read.php?cate=4&recid=37602", {
+    title: "扎哈·哈迪德全集", text: "江苏凤凰科学技术出版社", images: 1,
   });
   await run("https://www.abbs.com.cn/topic/read.php?cate=2&recid=38537", {
     title: "一栋建筑应该持续多久", text: "斯瓦尔巴全球种子库", images: 8,
+  });
+  await run("https://abbs.com.cn/dialogue/read.php?cate=21&recid=36311", {
+    title: "超高层城堡梦想家——为复杂的挑战带来大胆的设计", text: "美国GP事务所", images: 10,
+  });
+  await run("https://abbs.com.cn/jzs/read.php?cate=7&recid=21372", {
+    title: "追逐阴影：非物质建筑", text: "乔纳森·希尔", images: 0,
+  });
+  await run("https://abbs.com.cn/media/read.php?cate=7&recid=21372", {
+    title: "追逐阴影：非物质建筑", text: "乔纳森·希尔", images: 0,
   });
 } catch (error) {
   console.error("✗ " + String(error?.stack || error));

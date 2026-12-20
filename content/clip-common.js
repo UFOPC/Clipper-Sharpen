@@ -78,6 +78,16 @@
           for (let j = i; j < Math.min(i + BATCH, images.length); j++) {
             try {
               const url = await asDataUrl(config, images[j]);
+              /* 真实扩展名看后台回传的 MIME，而不是 URL 后缀：今日头条的图片地址形如
+               * …~tplv-obj:1080:1439.image?x-signature=…，后缀是转码指令不是文件类型，
+               * 有的实际是 GIF 却写着 gif.jpeg。data URL 的 MIME 是服务端给的，最可靠；
+               * 拿不到 data: 前缀（fetchMedia 关闭或旧站）时保留 URL 推出的名字不动。 */
+              const mime = /^data:image\/([a-z0-9.+-]+)[;,]/i.exec(url || "")?.[1]?.toLowerCase();
+              const ext = { jpeg: ".jpg", jpg: ".jpg", png: ".png", gif: ".gif", webp: ".webp", avif: ".avif", bmp: ".bmp", "svg+xml": ".svg" }[mime];
+              if (ext) {
+                const file = RN.mediaPath(layout.mediaStem, j + 1, ext);
+                names[j] = info.galleryStart != null && j >= info.galleryStart ? file.replace(/^images\//, "gallery/") : file;
+              }
               batch.push({ filename: layout.prefix + names[j], url });
               batchIdx.push(j);
             } catch (error) {
@@ -475,10 +485,83 @@
       renderSeg();
       renderHint();
       renderCancel();
+      /* 找「看得见」的锚点。头条桌面版在正文前放了一个 display:none 的 h1（短词），
+       * 只按 querySelector 取到它时 top=8→12，胶囊直接压在页头「登录 / 发布」上。 */
+      const anchorTop = () => {
+        for (const anchor of document.querySelectorAll("h1, h3, article")) {
+          const style = window.getComputedStyle(anchor);
+          if (style.display === "none" || style.visibility === "hidden") continue;
+          const box = anchor.getBoundingClientRect();
+          if (box.width < 2 || box.height < 2) continue;
+          return box.top + 8;
+        }
+        return 112;
+      };
+      /* 胶囊与站方交互元素 / 吸顶页头相撞时，在竖直方向找最近的空位。
+       * 用矩形相交判定（不是几个采样点 —— 胶囊高 34px，交互元素只压住底边 4px 时
+       * 采样点会漏掉）。交互元素取 checkVisibility 过滤后的真实矩形；吸顶栏再到
+       * elementsFromPoint 里看一眼，避免胶囊落在页头的空白段上。全部用视口坐标。 */
+      const INTERACTIVE = "a[href], button, [role='button'], input, select, textarea, [onclick], [tabindex]:not([tabindex='-1'])";
+      const collectBlockers = () => {
+        const out = [];
+        for (const el of document.querySelectorAll(INTERACTIVE)) {
+          if (dock.contains(el)) continue;
+          if (typeof el.checkVisibility === "function"
+            && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+          if (window.getComputedStyle(el).pointerEvents === "none") continue;
+          const box = el.getBoundingClientRect();
+          if (box.width < 2 || box.height < 2) continue;
+          out.push({ left: box.left, right: box.right, top: box.top, bottom: box.bottom });
+        }
+        return out;
+      };
+      const stickyBarAt = (x, y) => {
+        for (const el of document.elementsFromPoint(x, y)) {
+          if (!el || dock.contains(el)) continue;
+          const style = window.getComputedStyle(el);
+          if ((style.position === "fixed" || style.position === "sticky")
+            && el.getBoundingClientRect().height <= 200) return true;
+        }
+        return false;
+      };
       const place = () => {
-        const anchor = document.querySelector("h1, h3, article");
-        const top = anchor ? anchor.getBoundingClientRect().top + 8 : 112;
-        dock.style.top = Math.max(12, Math.min(Math.round(top), window.innerHeight - 80)) + "px";
+        const r = button.getBoundingClientRect();
+        const width = r.width || 80;
+        const height = r.height || 34;
+        const left = r.left;
+        const right = r.right;
+        const maxTop = Math.max(12, window.innerHeight - height - 4);
+        const wanted = Math.max(12, Math.min(Math.round(anchorTop()), maxTop));
+        const blockers = collectBlockers();
+        const penalty = (top) => {
+          let score = 0;
+          for (const b of blockers) {
+            const overlapX = Math.min(right, b.right) - Math.max(left, b.left);
+            const overlapY = Math.min(top + height, b.bottom) - Math.max(top, b.top);
+            if (overlapX > 0 && overlapY > 0) score += overlapX * overlapY;
+          }
+          /* 吸顶栏只看顶部那条窄带：采样 top+1 能发现「只压住 2px」的情况。 */
+          if (stickyBarAt(left + width / 2, top + 1) || stickyBarAt(left + width / 2, top + height / 2)) score += 1e6;
+          return score;
+        };
+        let chosen = wanted;
+        if (penalty(wanted) > 0) {
+          /* 首选最近的零重叠位置（先向下再向上，谁近选谁）；全都相撞时选重叠面积最小的。 */
+          let down = null;
+          let up = null;
+          for (let t = wanted + 2; t <= maxTop; t += 2) { if (penalty(t) === 0) { down = t; break; } }
+          for (let t = wanted - 2; t >= 12; t -= 2) { if (penalty(t) === 0) { up = t; break; } }
+          if (down != null || up != null) {
+            chosen = down != null && up != null ? (down - wanted <= wanted - up ? down : up) : (down != null ? down : up);
+          } else {
+            let best = Infinity;
+            for (let t = 12; t <= maxTop; t += 2) {
+              const s = penalty(t);
+              if (s < best) { best = s; chosen = t; }
+            }
+          }
+        }
+        dock.style.top = chosen + "px";
       };
       place();
       window.addEventListener("resize", place);

@@ -42,8 +42,20 @@ try {
 
   await page.goto(target, { waitUntil: "domcontentloaded", timeout: 45000 });
   await page.waitForSelector("#js_content", { timeout: 20000 });
+  /* 图片消息（.share_content_page）的正文壳先出，顶部轮播原图随后才挂上；
+   * 普通图文没有 .share_content_page，条件立即为真。 */
+  await page.waitForFunction(
+    () => {
+      if (!document.querySelector("#js_content")) return false;
+      if (!document.querySelector(".share_content_page")) return true;
+      return !!document.querySelector("#page_top_area .swiper_item[data-src]");
+    },
+    null,
+    { timeout: 20000 }
+  );
 
   await page.addScriptTag({ path: path.join(extDir, "js/rn-format.js") });
+  await page.addScriptTag({ path: path.join(extDir, "content/dom-to-md.js") });
   await page.addScriptTag({ path: path.join(extDir, "content/wechat.js") });
   await page.waitForSelector(".xhx-dz-btn", { timeout: 10000 });
 
@@ -62,7 +74,7 @@ try {
   if (!md) throw new Error("没有产出 markdown");
 
   const checks = [];
-    checks.push(["md 路径 <标题目录>/日期_标题_公众号.md", /^[^/]+\/\d{4}\.\d{2}\.\d{2}_[^/]+\.md$/.test(md.filename)]);
+  checks.push(["md 路径 Clipper/<标题目录>/日期_标题_公众号.md", /^Clipper\/[^/]+\/\d{4}\.\d{2}\.\d{2}_[^/]+\.md$/.test(md.filename)]);
     checks.push(["图片 images/ 命名", media.length > 0 && media.every((f) => /\/images\/\d{4}\.\d{2}\.\d{2}_[^/]+-\d{2}\.\w+$/.test(f.filename))]);
     checks.push(["frontmatter 中文键", /^---\n来源: 微信公众号\n/.test(md.text) && /作者: /.test(md.text) && /链接: /.test(md.text)]);
     checks.push(["正文有 H1", /^# /m.test(md.text)]);

@@ -127,6 +127,7 @@ async function openPage(url, html) {
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
   await page.addStyleTag({ path: path.join(EXT, "content/douban.css") });
   await page.addScriptTag({ path: path.join(EXT, "js/rn-format.js") });
+  await page.addScriptTag({ path: path.join(EXT, "content/dom-to-md.js") });
   await page.addScriptTag({ path: path.join(EXT, "content/douban.js") });
   return page;
 }
@@ -174,7 +175,7 @@ try {
   check(`H1 标题没被胶囊文案污染（实际「${(/^# (.*)$/m.exec(text) || [])[1]}」）`,
     /^# 小组话题离线用例标题$/m.test(text));
   check(`目录名/文件名只由 日期+标题+作者 组成（实际「${md.filename}」）`,
-    md.filename === "小组话题离线用例标题/2024.11.05_小组话题离线用例标题_测试作者.md");
+    md.filename === "Clipper/小组话题离线用例标题/2024.11.05_小组话题离线用例标题_测试作者.md");
   check(`时间用话题页的 create-time（2024.11.05，文件名「${md.filename}」）`, /^时间: 2024-11-05_/m.test(text));
 
   const refs = [...text.matchAll(/!\[(\d+)\]\(/g)];

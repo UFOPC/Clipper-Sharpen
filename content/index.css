@@ -233,6 +233,14 @@
   font-variant-numeric: tabular-nums; /* 体积上下对齐，不随数字抖动 */
 }
 
+/* 无音轨的 fMP4 档位：体积旁标「无声」，用暖色提醒，避免误选后拿到没声音的视频。 */
+.xhx-opt.is-silent .size {
+  color: #b45309;
+}
+.xhx-opt.is-silent:not(.is-on) .res {
+  color: #6b7280;
+}
+
 .xhx-opt.is-on {
   border-color: rgba(239, 73, 61, 0.35);
   background: var(--xhx-red-tint);

@@ -1,4 +1,4 @@
-# Xiao Hong Xia · Clipper Assistant
+# Xiao Hong Xia · Clipper-Sharpen
 
 > A Chrome / Edge extension (Manifest V3) that saves Xiaohongshu notes, Discuz forum threads (Chiphell, PCbeta,
 > Enshan, Erji), Douban reviews and group topics, SSPAI articles, SMZDM articles, WeChat public-account posts,
@@ -28,7 +28,7 @@ This extension does exactly one thing: **click once on the page, and get a folde
 | Images | Saved in body order; extensions are inferred from the **real MIME type**, not guessed from the URL suffix |
 | Video | Xiaohongshu videos are selectable by quality tier; SMZDM in-page videos are saved after decrypting their hotlink protection |
 | Comments | Optional "Body + Comments"; floor number, IP location, like count, and reply-to target are all preserved |
-| Naming | `<title>/YYYY.MM.DD_<title>_<author>.md`; whitespace and brackets from titles stay out of paths, the author remains only in the Markdown filename, and untitled posts go into `未命名文件_<author>_<date>/` to separate different authors and publication dates |
+| Naming | Everything goes under a dedicated top-level `Clipper/` folder inside the browser's default download directory, kept apart from built-in browser downloads; below it: `<title>/YYYY.MM.DD_<title>_<author>.md`. Whitespace and brackets from titles stay out of paths, the author remains only in the Markdown filename, and untitled posts go into `Clipper/未命名文件_<author>_<date>/` to separate different authors and publication dates |
 
 ## Supported sites
 
@@ -48,9 +48,10 @@ This extension does exactly one thing: **click once on the page, and get a folde
 | Xiachufang | `xiachufang.com` | Recipe intro, ingredient table, step images, finished-dish images | Strips the `?imageView2/…` thumbnail instruction to get the original; the CDN answers bare requests with 200, no Referer needed |
 | Fengniao | `m.fengniao.com` / `bbs.fengniao.com` | Photo threads, originals, EXIF and replies | Supports `/forum/<id>` and `_p<postid>` permalinks; images are fetched in the background with Referer so HTML error pages are never saved as JPGs |
 | Xitek | `vision.xitek.com` | Main-site news, contest articles and originals | `/news/` only; `forum.xitek.com` is currently unreachable and has no forum adapter |
-| ABBS | `abbs.com.cn` | Architecture threads, news, topics, images, pagination and replies | Supports Jute forum floors, `/news/read.php` and `/topic/read.php`; images are upgraded to HTTPS |
+| ABBS | `abbs.com.cn` | Architecture threads, section articles, images, pagination and replies | Supports Jute forum floors and first-level `/read.php` articles such as news, report, topic and books on both the bare domain and www; `readn.php` is excluded; images are upgraded to HTTPS |
 | ArchDaily | `archdaily.com` / `archdaily.cn` | Projects, galleries, public audio previews and external video links | Body and gallery image counts use two lines with one shared image toggle; gallery goes to `gallery/`, public audio previews to `media/` |
 | gooood | `gooood.cn` | Architecture, landscape and interior projects with originals and public video | Independent image/video Download-Skip controls; resolves non-DRM Tencent iframe videos through public `getinfo` |
+| Toutiao | `toutiao.com` / `m.toutiao.com` | Body text, images and hashtags of articles and posts | Single `/article/<id>` and `/w/<id>` pages only; body video players are not downloaded, "Body" only (no comments); image URLs carry an `x-signature` and are fetched by the worker unchanged |
 
 > The Paper audio and video both use standard Markdown references `![audio N](./media/file.mp3)` — playable in any reader that resolves local relative paths (Obsidian, Typora, VS Code preview).
 
@@ -73,7 +74,7 @@ This extension does exactly one thing: **click once on the page, and get a folde
 > The repository root is the **only** source; `dist/` is a build mirror produced by `build.ps1` — never edit code there.
 > There is no runtime build step (no bundling, no third-party libraries). `build.ps1` only verifies manifest references,
 > runs `node --check`, rebuilds `dist/Clipper-Sharpen/` and packs `dist/Clipper-Sharpen-<version>.zip`.
-> Release: `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.7.9`.
+> Release: `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.0`.
 
 > Upgrading: replace the files in the folder, then click the refresh button for that extension on the extensions page.
 
@@ -86,28 +87,33 @@ This extension does exactly one thing: **click once on the page, and get a folde
 | Panel "Body" | Saves body and media only, without comments |
 | Panel "Body + Comments" | Body + comment section (including one level of nested replies) |
 | Panel "Images: Download / Skip" | If skipped, only the `.md` is written; no media is fetched |
-| Panel "Video quality" | Quality tiers with per-tier size; defaults to the highest tier whose shorter side is ≤ 1080p |
-| Click the capsule while downloading | Cancels this save (media already on disk is kept; the md is still written, marked "cancelled"; works on Xiaohongshu and the 9 clip-common sites) |
+| Panel "Video quality" | Quality tiers with per-tier size; defaults to the highest tier with audio whose shorter side is ≤ 1080p. Newer REDnote videos put 1080p/2K/4K in muted fMP4 (audio is a separate stream), so those tiers are labelled "无声" (muted) and the default lands on the 720p progressive MP4 that carries AAC |
+| Click the capsule while downloading | Cancels this save (media already on disk is kept; the md is still written, marked "cancelled"; works on Xiaohongshu and the 10 clip-common sites) |
 
 **Batch download is intentionally not offered.** Batching would mean opening dozens of detail pages and requesting write access to disk; it is unfriendly to the sites and easily gets accounts flagged by risk control.
+
+### Download folder
+
+By default everything is saved under a `Clipper/` subfolder of the browser's default download directory, kept apart from built-in browser downloads. In the settings page's "Download folder" section, click "Choose a custom folder…" and grant access to a folder; later saves are written directly to `<chosen folder>/<title>/…` (without an extra `Clipper/` level). Click "Restore default" to switch back. Custom-folder writes use the File System Access API and rely on the media host permissions declared in the manifest; switch back to default if you no longer need it.
 
 ## Output layout
 
 ```
-S101CanyonWeekend/
-├── 2026.08.03_S101CanyonWeekend_Jane Doe.md
-├── 2026.08.03_S101CanyonWeekend-comments.json
-├── images/
-│   ├── 2026.08.03_S101CanyonWeekend-01.png
-│   └── 2026.08.03_S101CanyonWeekend-02.jpg
-├── media/
-│   └── 2026.08.03_S101CanyonWeekend-01.mp4
-└── comments/
-    ├── 2026.08.03_S101CanyonWeekend-01-c1.png
-    └── 2026.08.03_S101CanyonWeekend-01-c2.png
+Clipper/
+└── S101CanyonWeekend/
+    ├── 2026.08.03_S101CanyonWeekend_Jane Doe.md
+    ├── 2026.08.03_S101CanyonWeekend-comments.json
+    ├── images/
+    │   ├── 2026.08.03_S101CanyonWeekend-01.png
+    │   └── 2026.08.03_S101CanyonWeekend-02.jpg
+    ├── media/
+    │   └── 2026.08.03_S101CanyonWeekend-01.mp4
+    └── comments/
+        ├── 2026.08.03_S101CanyonWeekend-01-c1.png
+        └── 2026.08.03_S101CanyonWeekend-01-c2.png
 ```
 
-All sites use this layout. In the `comments/` examples, `01` identifies the owning top-level comment and is inherited by nested replies; `cN` is a global comment-image counter for the whole post and never resets within an individual comment.
+All sites use this layout under a dedicated top-level `Clipper/` folder inside the browser's default download directory, so output never mixes with built-in browser downloads. In the `comments/` examples, `01` identifies the owning top-level comment and is inherited by nested replies; `cN` is a global comment-image counter for the whole post and never resets within an individual comment.
 
 ```yaml
 ---
@@ -185,14 +191,14 @@ PW=… PW_EXE=… node test/e2e-real-discuz.mjs https://bbs.pcbeta.com/viewthrea
 
 ## WeChat public accounts
 
-Single-article manual saving only; the output tree is identical to every other site (`<title>/` with
+Single-article manual saving only; the output tree is identical to every other site (`Clipper/<title>/` with
 `YYYY.MM.DD_<title>_<account>.md` plus `images/`). Bulk scraping, importing article history, and subscription
 feeds are out of scope — WeChat has explicit terms against bulk fetching, and this extension stays clear of them.
 
 ## Project structure
 
 ```
-manifest.json          MV3 manifest: fifteen content scripts (seventeen sites) + one service worker
+manifest.json          MV3 manifest: sixteen content scripts (eighteen sites) + one service worker
 js/
   background.js        message routing, IndexedDB staging, Xiaohongshu fetching and assembly
   rn-format.js         naming / frontmatter / text-image layout / quality tiers, shared by all sites
@@ -209,9 +215,10 @@ content/
   dom-to-md.js         Shared DOM-to-Markdown conversion and image placeholders
   fengniao.js          Fengniao mobile threads: OP floors, EXIF and pagination
   xitek.js             Xitek main-site articles
-  abbs.js              ABBS: forum, news, topics, HTTPS images and pagination
+  abbs.js              ABBS: forum, section articles, HTTPS images and pagination
   archdaily.js         ArchDaily: public article API and full project gallery
   gooood.js            gooood: safe-html, original CDN images and public Tencent video
+  toutiao.js           Toutiao: article / weitoutiao body, images and hashtags (no comments)
   weibo.js|css         Weibo: single post only, images upgraded to `/large/`
   weibo-desktop.js     Weibo desktop: experimental, API not verified under a login
   xiachufang.js|css    Xiachufang: recipe parsing, thumbnail-instruction stripping
@@ -278,8 +285,10 @@ drop the snapshots in and rerun `dump-md.mjs` to rebuild it.
   - `scripting` — running the extractor in the MAIN world of Xiaohongshu pages to read the raw note object
   - `storage` — remembering panel options
   - `declarativeNetRequestWithHostAccess` — adding a single `Referer` request header for the Douban, Weibo and Fengniao image hosts (three static rules under `rules/`)
-- Seven `host_permissions` in total — Xiaohongshu pages, the Douban, Weibo and Fengniao image hosts, SSPAI's two static-asset domains, and Tencent's `vv.video.qq.com`: reading note data, fetching image bytes in the background, and resolving public video information for gooood
-- `content_scripts` cover the seventeen supported sites only (the capsule plus that site's adapter) and add no entries to `host_permissions`
+- `host_permissions`: 27 entries in two groups, matching `manifest.json` one to one:
+  - Default mode (8): `*.xiaohongshu.com`, `*.doubanio.com`, `*.sinaimg.cn`, `cdnfile.sspai.com`, `cdn-static.sspai.com`, `vv.video.qq.com`, `bbs.qn.img-space.com`, `*.toutiaoimg.com` — reading Xiaohongshu note data, fetching image bytes for Douban / Weibo / Fengniao / SSPAI and signed Toutiao image URLs in the background, and Tencent's public `getinfo` for gooood videos
+  - Custom download folder (19): `*.xhscdn.com`, `*.qpic.cn`, `*.qlogo.cn`, `*.thepaper.cn`, `*.chuimg.com`, `*.xiachufang.com`, `*.adsttc.com`, `*.archdaily.com`, `*.archdaily.cn`, `*.gooood.cn`, `*.zdmimg.com`, `*.smzdm.com`, `*.chiphell.com`, `*.pcbeta.com`, `*.right.com.cn`, `*.erji.net`, `*.abbs.com.cn`, `*.xitek.com`, `*.qq.com` (the Tencent video CDN returned by `getinfo` for gooood) — only used after you pick a custom folder on the settings page, when the worker fetches media bytes directly and writes them into that folder; unused once you restore the default folder
+- `content_scripts` cover the eighteen supported sites only (the capsule plus that site's adapter); site media domains are listed in `host_permissions` above for custom-folder writes
 
 ## Disclaimer
 

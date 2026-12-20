@@ -39,6 +39,7 @@ const MEDIA_SUFFIXES = [
   ".smzdm.com",        // 什么值得买视频
   ".thepaper.cn",      // 澎湃
   ".chuimg.com",       // 下厨房
+  ".toutiaoimg.com",   // 今日头条（图片带 x-signature，必须原样带回去）
 ];
 
 function mediaHostAllowed(raw) {
@@ -184,16 +185,118 @@ function settleDownload(id, timeoutMs = SETTLE_TIMEOUT) {
  * 注：当前 rn-format 已把标题/作者截到 60/24 码点，生成名最长约 160，这层是兜底。 */
 const MAX_RELATIVE_PATH = 180;
 
+/* ---------------- 自选下载目录 ----------------
+ * 默认仍交给 chrome.downloads.download，落到浏览器默认下载目录的 Clipper/<标题>/。
+ * 用户在设置页选了自定义文件夹后，目录句柄（FileSystemDirectoryHandle）存在
+ * keyval-store 的 saveDirHandle 键里；保存时由后台直接取字节写盘，路径为
+ * <自选文件夹>/<标题>/...（去掉默认的 Clipper/ 顶层）。浏览器只允许在用户手势里
+ * showDirectoryPicker，所以句柄只能由 setting.html 写进来，后台只读复用。 */
+const SAVE_DIR_KEY = "saveDirHandle";
+
+function customRelativeParts(filename) {
+  let rel = String(filename || "").replace(/\\/g, "/").replace(/^\.?\//, "");
+  const root = String((globalThis.__RN && globalThis.__RN.downloadRoot) || "Clipper").replace(/\/+$/, "") + "/";
+  if (rel.startsWith(root)) rel = rel.slice(root.length);
+  const parts = rel.split("/").filter(Boolean);
+  if (!parts.length || parts.some((part) => part === "." || part === ".." || part.includes("\\") || /[\x00-\x1f\x7f]/.test(part))) {
+    throw new Error("非法的保存路径");
+  }
+  return parts;
+}
+
+async function getSaveDirHandle() {
+  try {
+    return (await useStore("readonly", (store) => store.get(SAVE_DIR_KEY))) || null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveDirWritable(handle) {
+  try {
+    if (handle && typeof handle.queryPermission === "function") {
+      return (await handle.queryPermission({ mode: "readwrite" })) === "granted";
+    }
+  } catch { /* 按未授权处理 */ }
+  return false;
+}
+
+/* 写入自选目录。文本（md / comments.json）直接写字符串；媒体先 fetch 再流式写盘，
+ * 不把整段视频塞进内存。taskId 用于取消：每读一块前问一次，已取消就中止并回报。
+ * 任何一步失败都 abort 这个临时写入句柄，不留半截文件冒充成功。 */
+async function writeFileToDir(handle, file, shouldCancel) {
+  const filename = String(file.filename || "");
+  const parts = customRelativeParts(filename);
+  const name = parts.pop();
+  let dir = handle;
+  for (const part of parts) dir = await dir.getDirectoryHandle(part, { create: true });
+  const fileHandle = await dir.getFileHandle(name, { create: true });
+  const writable = await fileHandle.createWritable();
+  let bytes = 0;
+  try {
+    if (typeof file.text === "string") {
+      await writable.write(file.text);
+      bytes = file.text.length;
+    } else {
+      const url = String(file.url || "");
+      if (!url) throw new Error("没有可下载的地址");
+      let response;
+      try {
+        response = await fetch(url, { credentials: "include", cache: "no-store" });
+      } catch (error) {
+        throw new Error("读取媒体失败：" + String((error && error.message) || error));
+      }
+      if (!response.ok) throw new Error("媒体地址返回 HTTP " + response.status);
+      if (!response.body) throw new Error("媒体响应为空");
+      const reader = response.body.getReader();
+      try {
+        while (true) {
+          if (shouldCancel && shouldCancel()) {
+            const cancelled = new Error("cancelled");
+            cancelled.cancelled = true;
+            throw cancelled;
+          }
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength) {
+            await writable.write(value);
+            bytes += value.byteLength;
+          }
+        }
+      } finally {
+        try { reader.releaseLock(); } catch { /* 忽略 */ }
+      }
+      if (!bytes) throw new Error("媒体内容为空");
+    }
+    await writable.close();
+  } catch (error) {
+    try { await writable.abort(); } catch { /* 忽略 */ }
+    throw error;
+  }
+  return { ok: true, filename };
+}
+
 /* 单个媒体失效不阻断同篇笔记的正文与其余文件，但失败必须一路回传给调用方：
  * 以前这里只 console.warn 一句，UI 照样报「已保存」，
  * 结果是最该看到的东西（md 里的图链）指向一批并不存在的文件。
  *
  * 媒体（图片/视频）不在这里等 settle —— 一篇 65 图或一个 48MB 视频会把 SW 吊在一次长下载上。
  * 改成把 downloadId 交给 downloadList，整批下完后统一核一次状态，见 verifyDownloads。 */
-async function downloadOne(file) {
+async function downloadOne(file, dirHandle, taskId) {
   const filename = String(file.filename || "");
   if (filename.length > MAX_RELATIVE_PATH) {
     return { ok: false, filename, error: "filename too long (" + filename.length + ")" };
+  }
+  if (dirHandle) {
+    if (!(await saveDirWritable(dirHandle))) {
+      return { ok: false, filename, error: "自定义下载目录未授权，请打开扩展设置重新选择或授权该目录" };
+    }
+    try {
+      return await writeFileToDir(dirHandle, file, taskId ? () => isCancelled(taskId) : null);
+    } catch (error) {
+      if (error && error.cancelled) return { ok: false, cancelled: true, filename, error: "已取消" };
+      return { ok: false, filename, error: String((error && error.message) || error) };
+    }
   }
   let id;
   try {
@@ -315,9 +418,14 @@ async function downloadList(files, taskId) {
   if (!list.length) {
     return { done: 0, failed: [{ filename: "", error: "没有待下载的文件（暂存可能已被清空）" }], cancelled: false };
   }
+  const saveDir = await getSaveDirHandle();
   for (const file of list) {
     if (taskId && isCancelled(taskId)) return { done, failed, cancelled: true };
-    const result = await downloadOne(file);
+    const result = await downloadOne(file, saveDir, taskId);
+    if (result.cancelled) {
+      failed.push({ filename: result.filename, error: result.error });
+      return { done, failed, cancelled: true };
+    }
     if (!result.ok) failed.push({ filename: result.filename, error: result.error });
     else if (result.id != null) staged.push({ filename: result.filename, id: result.id });
     else done++;
@@ -444,26 +552,73 @@ async function extractNoteData(noteId, opts) {
 
   function bestVideo(note) {
     const stream = note && note.video && note.video.media && note.video.media.stream;
-    let url = "";
-    let bestPixels = -1;
-    let bestRank = -1;
+    /* 注意：这个函数会被 toString 后注入页面 MAIN 世界执行，不能引用 background 模块里的
+     * RN/常量——只能用参数和函数体内的东西。逻辑必须与 js/rn-format.js 的
+     * streamHasAudio / videoOptions / pickDefaultQuality 保持一致：
+     *   ① 是否有音轨：新版小红书高分辨率 fMP4 的 audioBitrate/audioDuration/audioChannels
+     *      全是 0（音频拆到 media_v2.audio_stream），只有 format=mp4 的渐进流带音轨；
+     *   ② 按「宽x高」去重：同分辨率有声优先于无声，都同状态再留码率高的；
+     *   ③ 像素降序后，默认取「有声档里短边 ≤1080P 的最高一档」。
+     * 不这样做的后果：默认下载到 4K 无声 fMP4，用户拿到的视频没有声音。 */
+    const hasAudio = (item) => {
+      if (!item || typeof item !== "object") return null;
+      const marked =
+        "audioBitrate" in item || "audio_bitrate" in item ||
+        "audioDuration" in item || "audio_duration" in item ||
+        "audioChannels" in item || "audio_channels" in item ||
+        "audioCodec" in item || "audio_codec" in item;
+      if (!marked) return null;
+      const codec = typeof item.audioCodec === "string" ? item.audioCodec.trim().toLowerCase()
+        : typeof item.audio_codec === "string" ? item.audio_codec.trim().toLowerCase() : "";
+      if (codec && codec !== "none") return true;
+      if (Number(item.audioBitrate || item.audio_bitrate) > 0 ||
+          Number(item.audioDuration || item.audio_duration) > 0 ||
+          Number(item.audioChannels || item.audio_channels) > 0) return true;
+      return false;
+    };
+    const seen = Object.create(null);
+    const options = [];
     for (const codec of Object.keys(stream || {})) {
-      const options = stream[codec];
-      if (!Array.isArray(options)) continue;
-      for (const item of options) {
+      const arr = stream[codec];
+      if (!Array.isArray(arr)) continue;
+      for (const item of arr) {
         if (!item) continue;
         const candidate = item.masterUrl || (Array.isArray(item.backupUrls) && item.backupUrls[0]) || "";
         if (!candidate) continue;
-        const pixels = (Number(item.width) || 0) * (Number(item.height) || 0);
+        const width = Number(item.width) || 0;
+        const height = Number(item.height) || 0;
+        const pixels = width * height;
         const rank = Number(item.avgBitrate) || Number(item.videoBitrate) || Number(item.bitrate) || Number(item.size) || 0;
-        if (pixels > bestPixels || (pixels === bestPixels && rank > bestRank)) {
-          url = candidate;
-          bestPixels = pixels;
-          bestRank = rank;
+        const audio = hasAudio(item);
+        const pref = audio === false ? 0 : 1;
+        const key = pixels > 0 ? width + "x" + height : "u:" + candidate;
+        const prev = seen[key];
+        if (prev) {
+          if (pref > prev.pref || (pref === prev.pref && rank > prev.rank)) {
+            prev.url = candidate;
+            prev.rank = rank;
+            prev.pref = pref;
+          }
+          continue;
         }
+        const entry = { url: candidate, width, height, px: pixels, rank, pref };
+        seen[key] = entry;
+        options.push(entry);
       }
     }
-    return url;
+    options.sort((a, b) => b.px - a.px || b.rank - a.rank);
+    if (!options.length) return "";
+    /* 默认档（没有收到面板显式 videoUrl 时的兜底）：有声（或旧数据无音轨字段）的档位
+     * 里取像素最大、同像素码率最高的一档；没有任何有声档时才退回无声档。
+     * 不再按 1080P 限制——面板的 pickDefaultQuality 负责「短边 ≤1080P」的偏好，
+     * 并会把选中档的 URL 显式传给后台；这里保持旧 API 的「缺省选面积最大档」语义。 */
+    const withAudio = options.filter((e) => e.pref === 1);
+    const pool = withAudio.length ? withAudio : options;
+    let best = null;
+    for (const e of pool) {
+      if (!best || e.px > best.px || (e.px === best.px && e.rank > best.rank)) best = e;
+    }
+    return best ? best.url : "";
   }
 
   let domVideos = [];
@@ -791,6 +946,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           files.push({ filename: data.mdFilename, text: data.md, mime: "text/markdown" });
         }
         return downloadList(files);
+      }
+      case "open-settings": {
+        /* 自选下载目录权限失效时由内容脚本触发：直接打开设置页让用户重新选文件夹。 */
+        try { chrome.runtime.openOptionsPage(); } catch { /* 忽略 */ }
+        return { ok: true };
       }
       case "fetchText": {
         /* 只给谷德适配器调用腾讯公开 getinfo；不做任意 URL 的通用代理。 */

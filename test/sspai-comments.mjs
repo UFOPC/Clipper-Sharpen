@@ -63,6 +63,7 @@ await page.addInitScript(() => {
 });
 
 await page.goto("https://sspai.com/post/117510", { waitUntil: "domcontentloaded" });
+await page.addStyleTag({ path: path.join(EXT, "content/sspai.css") });
 // 快照里没有我们的脚本，手动注入（顺序照 manifest：rn-format → dom-to-md → sspai）
 await page.addScriptTag({ content: read("js/rn-format.js") });
 await page.addScriptTag({ content: read("content/dom-to-md.js") });
