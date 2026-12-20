@@ -78,12 +78,14 @@
 4. 点「加载已解压的扩展程序」，选中解压出来的目录
 5. 打开任一支持的站点，页面右侧会出现一枚红色胶囊
 
+> 需要 Chromium 内核 **Chrome / Edge 116 及以上**（manifest 声明 `minimum_chrome_version: 116`）。
+
 **从源码安装**：同上，第 4 步选仓库根目录即可 —— 仓库本身就是解压后的扩展目录。
 
 > 仓库根是**唯一源码**，`dist/` 只是 `build.ps1` 生成的产物镜像，不要在里面改代码。
 > 运行时没有构建步骤（无打包、无外部库）；`build.ps1` 只负责校验清单引用、`node --check`、
 > 重建 `dist/Clipper-Sharpen/` 并打出 `dist/Clipper-Sharpen-<版本>.zip`。
-> 发版：`powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.0`。
+> 发版：`powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.1`。
 
 > 升级：替换目录里的文件后，回到扩展页点一下该扩展的刷新按钮。
 
@@ -304,10 +306,12 @@ node test/unit-kind.mjs
 用例分两类：`unit-*` 在 Node 里直接跑组装与格式化逻辑（打桩 `chrome`），其余用 Playwright 起真实浏览器
 加载扩展、喂真实页面快照、断言下载到的东西。断言围绕上面那两条不变式，不做像素比对。
 
-`unit-*` 全部零依赖，可以直接串起来跑：
+`unit-*` 全部零依赖，一键跑全部单测：`npm test`（等价 `node test/run-unit.mjs`，逐个起子进程汇总 PASS/FAIL）。
+CI 见 `.github/workflows/test.yml`：push / PR 时只跑这组单测；浏览器用例依赖不入库的页面快照，不进 CI。
 
 ```bash
-for f in test/unit-*.mjs; do node "$f" || echo "FAIL $f"; done
+npm test                                             # 全部 unit-*（零依赖，CI 同款）
+for f in test/unit-*.mjs; do node "$f" || echo "FAIL $f"; done   # 等价的 shell 写法
 ```
 
 **离线全量**（不碰真站，约三分半；改完任何 `content/` 或 `js/` 都该跑这一条）：
@@ -333,8 +337,11 @@ node test/e2e-toutiao-snapshot.mjs # 用自己保存的头条快照跑完整剪�
 ```
 
 共享胶囊（clip-common）的定位回归：`node test/clip-place.mjs`（合成页含隐藏 h1 + 吸顶页头 + 右侧交互元素，验证胶囊只认可见锚点、与网页按钮相撞时在竖直方向让到最近的空位）。
-不传 `PW_EXE` 时，所有 Playwright 用例默认指到 `chromium-1243/chrome-win64/chrome.exe`——
-本机只装了完整 chromium、没装 headless shell，漏了这个默认值会报 `Executable doesn't exist`。
+Playwright 与 Chromium 的路径由 `test/_env.mjs` 统一探测，测试代码里不再写死用户名目录：
+Playwright 依次取 `PW`（入口文件）→ `PW_ROOT`（node_modules 目录）→ 本机 WorkBuddy 自带副本 →
+`node_modules/playwright`；Chromium 依次取 `PW_EXE` → 本机 ms-playwright 缓存里最新的 `chromium-*` →
+交给 Playwright 自己解析。换机 / 团队协作只需 `npm i playwright && npx playwright install chromium`
+（或显式 `PW=… PW_EXE=…`），不用改任何用例。
 
 其中两个守的是「整篇内容一个字节都不落」的底线：`unit-name`（落盘名的字符清洗与长度闸门——
 Chrome 对非法 filename 是直接 reject，不是截断）与 `unit-download`（md / comments.json
@@ -372,11 +379,12 @@ node test/dump-md.mjs           # 重建基准（改之前先跑，确认改动�
 | `permissions` | `downloads` / `scripting` / `storage` / `declarativeNetRequestWithHostAccess` | 落盘；在小红书页 MAIN 世界取原始 note；记住面板选项；只给豆瓣、微博、蜂鸟图床补 `Referer` 请求头（三条静态规则见 `rules/`） |
 | `host_permissions` | 27 条，分两组（逐条见下） | 默认模式 8 条：小红书取数，豆瓣 / 微博 / 蜂鸟 / 少数派图床与头条带签名图片由后台代取，腾讯 `getinfo` 仅用于谷德公开视频；自选下载目录 19 条：设置页选了自定义文件夹后，后台要直接取回各站点的图片 / 视频字节再写入该目录；切回默认目录即不再使用 |
 | `content_scripts` | 18 个站（见上表） | 只在对应页面注入胶囊与适配层；站点媒体域名按需列入下面的 `host_permissions`，仅供自选目录模式取字节 |
+| `minimum_chrome_version` | `116` | 设置页用 `chrome.runtime.getContexts` 区分弹窗形态；`scripting.executeScript` 的 `world: "MAIN"` 需 95+，一并按 116 兜底 |
 
 `host_permissions` 逐条对应 `manifest.json`：
 
 - 默认模式（8）：`*.xiaohongshu.com` / `*.doubanio.com` / `*.sinaimg.cn` / `cdnfile.sspai.com` / `cdn-static.sspai.com` / `vv.video.qq.com` / `bbs.qn.img-space.com` / `*.toutiaoimg.com`
-- 自选下载目录（19）：`*.xhscdn.com` / `*.qpic.cn` / `*.qlogo.cn` / `*.thepaper.cn` / `*.chuimg.com` / `*.xiachufang.com` / `*.adsttc.com` / `*.archdaily.com` / `*.archdaily.cn` / `*.gooood.cn` / `*.zdmimg.com` / `*.smzdm.com` / `*.chiphell.com` / `*.pcbeta.com` / `*.right.com.cn` / `*.erji.net` / `*.abbs.com.cn` / `*.xitek.com` / `*.qq.com`（谷德腾讯视频 `getinfo` 返回的 CDN）
+- 自选下载目录（19）：`*.xhscdn.com` / `*.qpic.cn` / `*.qlogo.cn` / `*.thepaper.cn` / `*.chuimg.com` / `*.xiachufang.com` / `*.adsttc.com` / `*.archdaily.com` / `*.archdaily.cn` / `*.gooood.cn` / `*.zdmimg.com` / `*.smzdm.com` / `*.chiphell.com` / `*.pcbeta.com` / `*.right.com.cn` / `*.erji.net` / `*.abbs.com.cn` / `*.xitek.com` / `*.tc.qq.com`（谷德腾讯视频 `getinfo` 返回的 CDN，实测为 `omex.tc.qq.com`；旧版整域 `*.qq.com` 过宽已收紧）
 
 ## 免责声明
 

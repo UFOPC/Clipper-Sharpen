@@ -10,12 +10,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { PW_EXE, loadPlaywright } from "./_env.mjs";
 
 /* 别退回裸 "playwright"：ESM 不认 NODE_PATH，装不上就 ERR_MODULE_NOT_FOUND。
  * 默认给托管 node 的共享 workspace，PW 环境变量仍可覆盖。 */
-const PW_DEFAULT = "C:/Users/China/.workbuddy-ai/binaries/node/workspace/node_modules/playwright/index.js";
-const pw = await import(pathToFileURL(path.resolve(process.env.PW || PW_DEFAULT)).href);
-const { chromium } = pw.default ?? pw;
+const { chromium } = await loadPlaywright();
 
 const html = process.env.SNAP ? fs.readFileSync(process.env.SNAP, "utf8") : null;
 if (!html) {
@@ -30,7 +29,7 @@ const URL_REAL = "https://www.xiachufang.com/recipe/107005387/";
  * 直接报 "Executable doesn't exist"。默认指到完整 chromium。 */
 const browser = await chromium.launch({
   executablePath:
-    process.env.PW_EXE || "C:/Users/China/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe",
+    PW_EXE,
   headless: true,
 });
 /* 打开快照页并注入适配层。

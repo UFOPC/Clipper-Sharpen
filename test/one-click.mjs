@@ -14,10 +14,10 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PW_EXE, PW_MODULE } from "./_env.mjs";
 
 const require = createRequire(import.meta.url);
-const PW_ROOT = process.env.PW_ROOT || "C:/Users/China/.workbuddy-ai/binaries/node/workspace/node_modules";
-const { chromium } = require(path.join(PW_ROOT, "playwright"));
+const { chromium } = require(PW_MODULE);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXT = path.resolve(HERE, "..");
@@ -58,8 +58,7 @@ const stubChrome = () => {
 
 const browser = await chromium.launch({
   executablePath:
-    process.env.CHROME_BIN ||
-    "C:/Users/China/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe",
+    process.env.CHROME_BIN || PW_EXE,
   headless: true,
 });
 
@@ -133,11 +132,15 @@ const browser = await chromium.launch({
   await p.addInitScript(stubChrome);
   await p.goto("https://sspai.com/post/117510", { waitUntil: "domcontentloaded" });
   await p.addStyleTag({ content: read("content/sspai.css") });
+  /* 快照的站点样式被拦成空响应，未样式化的吸顶页头会盖住正文里的胶囊；隐藏站点页头，只测本扩展 UI */
+  await p.addStyleTag({ content: "#app-head{display:none!important}" });
   await p.addScriptTag({ content: read("js/rn-format.js") });
   await p.addScriptTag({ content: read("content/dom-to-md.js") });
   await p.addScriptTag({ content: read("content/sspai.js") });
   await p.waitForSelector(".sspai-xhx-slot", { timeout: 5000 });
 
+  /* 快照带吸顶页头；先把胶囊滚到视口中部，避免鼠标点落在页头覆盖层上 */
+  await p.evaluate(() => document.querySelector(".sspai-xhx-slot").scrollIntoView({ block: "center" }));
   await p.hover(".sspai-xhx-slot");
   await p.waitForFunction(() => document.querySelector(".sspai-xhx-qhead .cnt")?.textContent, null, {
     timeout: 5000,

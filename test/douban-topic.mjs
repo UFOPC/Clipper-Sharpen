@@ -24,17 +24,16 @@
  */
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { PW_EXE, loadPlaywright } from "./_env.mjs";
 
 /* 别退回裸 "playwright"：ESM 不认 NODE_PATH，装不上就 ERR_MODULE_NOT_FOUND。
  * 默认给托管 node 的共享 workspace，PW 环境变量仍可覆盖（同 e2e-discuz-blocked.mjs）。 */
-const PW_DEFAULT = "C:/Users/China/.workbuddy-ai/binaries/node/workspace/node_modules/playwright/index.js";
-const pw = await import(pathToFileURL(path.resolve(process.env.PW || PW_DEFAULT)).href);
-const { chromium } = pw.default ?? pw;
+const { chromium } = await loadPlaywright();
 
 const EXT = process.env.EXT_DIR || path.resolve(".");
 /* 不传 executablePath 时 playwright 会去找 headless shell（本机只装了 chromium-1243）。 */
 const BROWSER =
-  process.env.PW_EXE || "C:/Users/China/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe";
+  PW_EXE;
 
 const TOPIC_URL = "https://www.douban.com/group/topic/502472541/";
 /* 豆瓣把话题页扩到了顶层 /topic/<id>/，模板与小组内那套一致，只是地址短了。 */

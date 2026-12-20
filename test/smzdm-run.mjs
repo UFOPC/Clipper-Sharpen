@@ -20,11 +20,11 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { PW_EXE, PW_MODULE } from "./_env.mjs";
 
 /* playwright 装在托管 node 的共享 workspace 里，ESM 不认 NODE_PATH，只能按绝对路径 require */
 const require = createRequire(import.meta.url);
-const PW_ROOT = process.env.PW_ROOT || "C:/Users/China/.workbuddy-ai/binaries/node/workspace/node_modules";
-const { chromium } = require(path.join(PW_ROOT, "playwright"));
+const { chromium } = require(PW_MODULE);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /* 默认加载源码目录；给 EXT_DIR 就加载别的目录 —— 用来验解压后的 zip 产物，
@@ -77,8 +77,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "xhx-prof-"));
 const ctx = await chromium.launchPersistentContext(profile, {
   /* 本机 playwright 版本与已下载的 chromium 构建号对不上，直接指定可执行文件 */
   executablePath:
-    process.env.CHROME_BIN ||
-    "C:/Users/China/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe",
+    process.env.CHROME_BIN || PW_EXE,
   headless: true,
   acceptDownloads: true,
   downloadsPath: dlDir,

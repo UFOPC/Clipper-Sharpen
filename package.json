@@ -1,0 +1,12 @@
+{
+  "name": "clipper-sharpen-tests",
+  "private": true,
+  "description": "小红虾 · Clipper-Sharpen 测试入口（扩展本身无运行时依赖、无构建；这里只挂脚本）",
+  "scripts": {
+    "test": "node test/run-unit.mjs",
+    "test:unit": "node test/run-unit.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

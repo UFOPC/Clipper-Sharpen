@@ -9,10 +9,10 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { PW_EXE, PW_MODULE } from "./_env.mjs";
 
 const require = createRequire(import.meta.url);
-const PW_ROOT = process.env.PW_ROOT || "C:/Users/China/.workbuddy-ai/binaries/node/workspace/node_modules";
-const { chromium } = require(path.join(PW_ROOT, "playwright"));
+const { chromium } = require(PW_MODULE);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXT = path.resolve(HERE, "..");
@@ -23,8 +23,7 @@ const URLS = process.argv.slice(2).length
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "xhx-sp-"));
 const ctx = await chromium.launchPersistentContext(profile, {
   executablePath:
-    process.env.CHROME_BIN ||
-    "C:/Users/China/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe",
+    process.env.CHROME_BIN || PW_EXE,
   headless: true,
   viewport: { width: 1440, height: 900 },
   args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, "--no-first-run"],

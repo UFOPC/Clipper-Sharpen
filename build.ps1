@@ -6,11 +6,13 @@
     源码只有一份，在仓库根。dist/ 是产物镜像，不要手改 —— 改了会在下次打包时被覆盖，
     而且 0.7.7/0.7.8 已经吃过一次亏：8 个源文件只活在 dist/ 里，git 从没跟踪过。
 
-    打包前会做四道校验，任何一道不过就停：
+    打包前会做这些校验，任何一道不过就停：
       1. manifest.json 引用的每个文件都必须存在（防止清单指向不存在的脚本）
       2. 清单版本号必须与 -ExpectedVersion 一致（防止改了代码忘了升版本）
       3. LICENSE / NOTICE 必须是文件而不是目录（曾经被整层收进 zip 变成 LICENSE/LICENSE）
       4. 所有 .js 过一遍 node --check（防止语法错进包）
+      5. 白名单打包：只收 manifest 引用 + setting.html 本地引用 + 固定文档；
+         发布目录（content/js/icons/rules）里出现白名单外的文件直接报错
 
 .PARAMETER Bump
     升版本号到指定值（如 0.7.9），会同时改 manifest.json 与 BUILD-INFO 里的记录。
@@ -129,37 +131,51 @@ if (-not $SkipSyntaxCheck) {
 }
 
 # ═══════════════════════════════════════════════════════════════
-# 5. 组装发布内容清单（路径相对仓库根）
+# 5. 组装发布内容清单（白名单：manifest 引用 + setting.html 本地引用 + 固定文档）
+#    以前是「content/js/icons/rules 整目录递归收」，多一个临时文件、notes、调试副本
+#    都会悄悄进包。现在改为从引用关系推导白名单，发布目录里出现清单外的文件直接报错，
+#    逼着新增资源显式接入 manifest.json 或 setting.html。
 # ═══════════════════════════════════════════════════════════════
-Step '组装发布内容'
+Step '组装发布内容（白名单）'
 $publishDirs = @('content', 'js', 'icons', 'rules')
 $publishFiles = @('manifest.json', 'setting.html', 'README.md', 'README.en.md', 'LICENSE', 'NOTICE')
-$excludeNames = @('.gitattributes', '.gitignore')
 
 $publish = [System.Collections.Generic.List[string]]::new()
-foreach ($d in $publishDirs) {
-    $dirPath = Join-Path $root $d
-    if (-not (Test-Path $dirPath)) { Fail "缺少目录 $d" }
-    Get-ChildItem $dirPath -Recurse -File | ForEach-Object {
-        if ($excludeNames -notcontains $_.Name) {
-            $publish.Add($_.FullName.Substring($root.Length + 1).Replace('\', '/'))
-        }
-    }
-}
 foreach ($f in $publishFiles) {
     if (-not (Test-Path (Join-Path $root $f) -PathType Leaf)) { Fail "缺少 $f" }
     $publish.Add($f)
 }
-$publish = $publish | Sort-Object
-
-# 二次确认：清单引用的每一项都必须在发布清单里
-$publishSet = [System.Collections.Generic.HashSet[string]]::new([string[]]$publish)
-$notPacked = @()
 foreach ($rel in ($refs | Sort-Object -Unique)) {
-    if (-not $publishSet.Contains($rel.Replace('\', '/'))) { $notPacked += $rel }
+    $publish.Add($rel.Replace('\', '/'))
 }
-if ($notPacked.Count) { Fail "这些文件被清单引用但不在打包集合里：`n  $($notPacked -join "`n  ")" }
-Ok "$($publish.Count) 个文件待打包"
+# setting.html 里引用的本地脚本/样式（js/setting.js、js/setting.css 不在 manifest 里）
+$settingHtmlPath = Join-Path $root 'setting.html'
+$settingHtml = [System.IO.File]::ReadAllText($settingHtmlPath, [System.Text.Encoding]::UTF8)
+$localRefs = [regex]::Matches($settingHtml, '(?:src|href)\s*=\s*["'']([^"''#?]+)["'']') |
+    ForEach-Object { $_.Groups[1].Value } |
+    Where-Object { $_ -notmatch '^(?:https?:|//|data:|mailto:|#)' }
+foreach ($r in $localRefs) {
+    $rel = $r.TrimStart('.', '/')
+    if (-not (Test-Path (Join-Path $root $rel) -PathType Leaf)) { Fail "setting.html 引用了不存在的文件：$rel" }
+    $publish.Add($rel)
+}
+$publish = @($publish | Sort-Object -Unique)
+$publishSet = [System.Collections.Generic.HashSet[string]]::new([string[]]$publish)
+
+# 反向核对：发布目录下的每个文件都必须在白名单里
+$stray = @()
+foreach ($d in $publishDirs) {
+    $dirPath = Join-Path $root $d
+    if (-not (Test-Path $dirPath)) { Fail "缺少目录 $d" }
+    Get-ChildItem $dirPath -Recurse -File | ForEach-Object {
+        $rel = $_.FullName.Substring($root.Length + 1).Replace('\', '/')
+        if (-not $publishSet.Contains($rel)) { $stray += $rel }
+    }
+}
+if ($stray.Count) {
+    Fail "以下文件在发布目录里但不在白名单（新增资源请接入 manifest.json / setting.html）：`n  $($stray -join "`n  ")"
+}
+Ok "$($publish.Count) 个文件待打包（白名单核对通过，无游离文件）"
 
 # ═══════════════════════════════════════════════════════════════
 # 6. 重建 dist/Clipper-Sharpen/

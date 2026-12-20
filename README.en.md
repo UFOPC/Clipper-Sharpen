@@ -74,7 +74,7 @@ This extension does exactly one thing: **click once on the page, and get a folde
 > The repository root is the **only** source; `dist/` is a build mirror produced by `build.ps1` — never edit code there.
 > There is no runtime build step (no bundling, no third-party libraries). `build.ps1` only verifies manifest references,
 > runs `node --check`, rebuilds `dist/Clipper-Sharpen/` and packs `dist/Clipper-Sharpen-<version>.zip`.
-> Release: `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.0`.
+> Release: `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.1`.
 
 > Upgrading: replace the files in the folder, then click the refresh button for that extension on the extensions page.
 
@@ -260,6 +260,14 @@ node test/unit-kind.mjs
 Tests fall into two groups: `unit-*` run assembly and formatting logic directly in Node (with stubbed `chrome`); the rest use Playwright to launch a real browser,
 load the extension, feed it real page snapshots, and assert on what gets downloaded. Assertions revolve around the two invariants above; there is no pixel comparison.
 
+Run all zero-dependency unit tests with `npm test` (same as `node test/run-unit.mjs`: one subprocess per file, PASS/FAIL summary).
+CI (`.github/workflows/test.yml`) runs only this unit group on push / PR — browser cases need the uncommitted page snapshots and stay out of CI.
+
+Playwright and Chromium paths are resolved by `test/_env.mjs`; no test hardcodes a user directory:
+Playwright comes from `PW` (entry file) → `PW_ROOT` (node_modules dir) → the local WorkBuddy bundled copy → `node_modules/playwright`;
+Chromium comes from `PW_EXE` → the newest `chromium-*` in the local ms-playwright cache → Playwright's own resolution.
+On another machine just run `npm i playwright && npx playwright install chromium` (or pass `PW=… PW_EXE=…`); no test edits needed.
+
 **Check the baseline before touching body serialization.** Every site shares the single walker in
 `content/dom-to-md.js`, and its behavior is locked by the golden baseline in `test/dump-md.mjs`:
 
@@ -287,8 +295,9 @@ drop the snapshots in and rerun `dump-md.mjs` to rebuild it.
   - `declarativeNetRequestWithHostAccess` — adding a single `Referer` request header for the Douban, Weibo and Fengniao image hosts (three static rules under `rules/`)
 - `host_permissions`: 27 entries in two groups, matching `manifest.json` one to one:
   - Default mode (8): `*.xiaohongshu.com`, `*.doubanio.com`, `*.sinaimg.cn`, `cdnfile.sspai.com`, `cdn-static.sspai.com`, `vv.video.qq.com`, `bbs.qn.img-space.com`, `*.toutiaoimg.com` — reading Xiaohongshu note data, fetching image bytes for Douban / Weibo / Fengniao / SSPAI and signed Toutiao image URLs in the background, and Tencent's public `getinfo` for gooood videos
-  - Custom download folder (19): `*.xhscdn.com`, `*.qpic.cn`, `*.qlogo.cn`, `*.thepaper.cn`, `*.chuimg.com`, `*.xiachufang.com`, `*.adsttc.com`, `*.archdaily.com`, `*.archdaily.cn`, `*.gooood.cn`, `*.zdmimg.com`, `*.smzdm.com`, `*.chiphell.com`, `*.pcbeta.com`, `*.right.com.cn`, `*.erji.net`, `*.abbs.com.cn`, `*.xitek.com`, `*.qq.com` (the Tencent video CDN returned by `getinfo` for gooood) — only used after you pick a custom folder on the settings page, when the worker fetches media bytes directly and writes them into that folder; unused once you restore the default folder
+  - Custom download folder (19): `*.xhscdn.com`, `*.qpic.cn`, `*.qlogo.cn`, `*.thepaper.cn`, `*.chuimg.com`, `*.xiachufang.com`, `*.adsttc.com`, `*.archdaily.com`, `*.archdaily.cn`, `*.gooood.cn`, `*.zdmimg.com`, `*.smzdm.com`, `*.chiphell.com`, `*.pcbeta.com`, `*.right.com.cn`, `*.erji.net`, `*.abbs.com.cn`, `*.xitek.com`, `*.tc.qq.com` (the Tencent video CDN returned by `getinfo` for gooood; measured host `omex.tc.qq.com` — the earlier whole-domain `*.qq.com` was over-broad) — only used after you pick a custom folder on the settings page, when the worker fetches media bytes directly and writes them into that folder; unused once you restore the default folder
 - `content_scripts` cover the eighteen supported sites only (the capsule plus that site's adapter); site media domains are listed in `host_permissions` above for custom-folder writes
+- `minimum_chrome_version`: `116` — the settings page uses `chrome.runtime.getContexts` to tell popup context apart, and `scripting.executeScript` with `world: "MAIN"` needs 95+
 
 ## Disclaimer
 

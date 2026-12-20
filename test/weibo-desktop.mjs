@@ -8,14 +8,13 @@
  */
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { PW_EXE, loadPlaywright } from "./_env.mjs";
 
-const PW_DEFAULT = "C:/Users/China/.workbuddy-ai/binaries/node/workspace/node_modules/playwright/index.js";
-const pw = await import(pathToFileURL(path.resolve(process.env.PW || PW_DEFAULT)).href);
-const { chromium } = pw.default ?? pw;
+const { chromium } = await loadPlaywright();
 
 const EXT = process.env.EXT_DIR || path.resolve(".");
 const BROWSER =
-  process.env.PW_EXE || "C:/Users/China/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe";
+  PW_EXE;
 
 const MID = "5359048358626912";
 const DETAIL_URL = `https://weibo.com/detail/${MID}`;

@@ -221,8 +221,49 @@ async function saveDirWritable(handle) {
   return false;
 }
 
+/* 自选目录写盘的媒体地址校验。
+ * 跨域取字节本身受 manifest.host_permissions 约束：SW 的 fetch 同样受 CORS 限制，
+ * 只有拿到 host 权限的域才能带凭据取回。这里不再维护第二份图床后缀表——那会漏掉
+ * Discuz 附件域、公众号 qpic 图床等，反而把自选目录写盘弄坏。只兜住权限模型之外的
+ * 情况：非 http(s)、URL 里夹带凭据、内网/回环/云元数据这类字面量地址，以及重定向终点。 */
+const SAVE_MEDIA_IDLE_MS = 30000;
+const MAX_SAVED_MEDIA_BYTES = 1024 * 1024 * 1024;
+/* 允许落盘的响应类型：图片 / 音视频，或 CDN 常见的 octet-stream（视频域常不给细类型）。
+ * 明确拒绝 text/*、application/json 等——返回 200 的「请验证」网页不能被存成 .jpg。 */
+const SAVED_MEDIA_TYPE = /^(?:(?:image|video|audio)\/|application\/(?:octet-stream|mp4|mpeg|x-mpegurl|vnd\.apple\.mpegurl))/i;
+
+function isPrivateHost(hostname) {
+  const host = String(hostname || "").replace(/^\[|\]$/g, "").toLowerCase();
+  if (!host) return true;
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
+      host === "::1" || host === "0:0:0:0:0:0:0:1" || host === "::") return true;
+  const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!octets) return false;
+  const a = Number(octets[1]);
+  const b = Number(octets[2]);
+  return a === 0 || a === 10 || a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168);
+}
+
+function saveMediaUrlAllowed(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  if (url.username || url.password) return false;
+  return !isPrivateHost(url.hostname);
+}
+
 /* 写入自选目录。文本（md / comments.json）直接写字符串；媒体先 fetch 再流式写盘，
  * 不把整段视频塞进内存。taskId 用于取消：每读一块前问一次，已取消就中止并回报。
+ * 媒体响应要过四道关：地址白名单（协议/凭据/内网与重定向终点）、MIME、大小上限、
+ * 空闲超时（读一块重置 30s，卡死的连接不会把 SW 永远吊在写盘上）。
  * 任何一步失败都 abort 这个临时写入句柄，不留半截文件冒充成功。 */
 async function writeFileToDir(handle, file, shouldCancel) {
   const filename = String(file.filename || "");
@@ -240,33 +281,59 @@ async function writeFileToDir(handle, file, shouldCancel) {
     } else {
       const url = String(file.url || "");
       if (!url) throw new Error("没有可下载的地址");
+      if (!saveMediaUrlAllowed(url)) throw new Error("不支持的媒体地址");
+      const controller = new AbortController();
+      let idleTimer = null;
+      const bumpIdle = () => {
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => controller.abort(), SAVE_MEDIA_IDLE_MS);
+      };
       let response;
       try {
-        response = await fetch(url, { credentials: "include", cache: "no-store" });
+        bumpIdle();
+        response = await fetch(url, { credentials: "include", cache: "no-store", signal: controller.signal });
+        /* 重定向后的最终地址也要复核：跳到内网/非 http(s) 一律拒绝。 */
+        if (!saveMediaUrlAllowed(response.url)) throw new Error("媒体地址重定向到不受支持的地址");
       } catch (error) {
+        clearTimeout(idleTimer);
+        if (error && error.name === "AbortError") throw new Error("读取媒体超时");
         throw new Error("读取媒体失败：" + String((error && error.message) || error));
       }
-      if (!response.ok) throw new Error("媒体地址返回 HTTP " + response.status);
-      if (!response.body) throw new Error("媒体响应为空");
-      const reader = response.body.getReader();
       try {
-        while (true) {
-          if (shouldCancel && shouldCancel()) {
-            const cancelled = new Error("cancelled");
-            cancelled.cancelled = true;
-            throw cancelled;
+        if (!response.ok) throw new Error("媒体地址返回 HTTP " + response.status);
+        const type = String(response.headers.get("content-type") || "").trim();
+        if (type && !SAVED_MEDIA_TYPE.test(type)) throw new Error("媒体类型不受支持：" + type);
+        const declared = Number(response.headers.get("content-length") || 0);
+        if (declared > MAX_SAVED_MEDIA_BYTES) throw new Error("媒体文件过大");
+        if (!response.body) throw new Error("媒体响应为空");
+        const reader = response.body.getReader();
+        try {
+          while (true) {
+            if (shouldCancel && shouldCancel()) {
+              controller.abort();
+              const cancelled = new Error("cancelled");
+              cancelled.cancelled = true;
+              throw cancelled;
+            }
+            bumpIdle();
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value && value.byteLength) {
+              bytes += value.byteLength;
+              if (bytes > MAX_SAVED_MEDIA_BYTES) throw new Error("媒体文件过大");
+              await writable.write(value);
+            }
           }
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value && value.byteLength) {
-            await writable.write(value);
-            bytes += value.byteLength;
-          }
+        } finally {
+          try { reader.releaseLock(); } catch { /* 忽略 */ }
         }
+        if (!bytes) throw new Error("媒体内容为空");
+      } catch (error) {
+        if (error && error.name === "AbortError") throw new Error("读取媒体超时");
+        throw error;
       } finally {
-        try { reader.releaseLock(); } catch { /* 忽略 */ }
+        clearTimeout(idleTimer);
       }
-      if (!bytes) throw new Error("媒体内容为空");
     }
     await writable.close();
   } catch (error) {

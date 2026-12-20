@@ -14,13 +14,12 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { PW_EXE, loadPlaywright } from "./_env.mjs";
 
-const PW_DEFAULT = "C:/Users/China/.workbuddy-ai/binaries/node/workspace/node_modules/playwright/index.js";
-const pw = await import(pathToFileURL(path.resolve(process.env.PW || PW_DEFAULT)).href);
-const { chromium } = pw.default ?? pw;
+const { chromium } = await loadPlaywright();
 const EXT = process.env.EXT_DIR || path.resolve(".");
-const EXE = process.env.PW_EXE || "C:/Users/China/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe";
-const URL_UNDER_TEST = "https://mp.weixin.qq.com/s/MXBHlOlrUVPMnHCmthf_Ew";
+const EXE = PW_EXE;
+const URL_UNDER_TEST = "https://mp.weixin.qq.com/s/SamplePicturePost01";
 const EXPECTED = [
   "https://mmbiz.qpic.cn/sz_mmbiz_jpg/PICaaaa1/0?wx_fmt=jpeg",
   "https://mmbiz.qpic.cn/sz_mmbiz_jpg/PICbbbb2/0?wx_fmt=jpeg",
@@ -31,9 +30,9 @@ const EXPECTED = [
 
 const FIXTURE = [
   '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">',
-  '<title>画分镜Skill，可绘制详细分镜。</title>',
-  '<meta property="og:title" content="画分镜Skill，可绘制详细分镜。">',
-  '<meta name="author" content="LeiGang"></head><body>',
+  '<title>周末市集手记，十张现场照片。</title>',
+  '<meta property="og:title" content="周末市集手记，十张现场照片。">',
+  '<meta name="author" content="ExampleAuthor"></head><body>',
   '<div id="js_article" class="share_content_page"><div class="share_content_page_columns">',
   '<div id="js_share_content_page_hd" class="share_content_page_hd"><div class="img_swiper_area">',
   '<div id="img_swiper_placeholder" class="share_media_swiper_placeholder" style="visibility:hidden">',
@@ -50,13 +49,13 @@ const FIXTURE = [
   '</div></div></div></div></div></div>',
   '<div id="js_base_container" class="share_content_page_bd"><div id="js_content_container"><div id="js_article_content"><div id="js_content">',
   '<div id="js_image_content" class="image_content">',
-  '<h1 class="rich_media_title">画分镜Skill，可绘制详细分镜。</h1>',
-  '<p id="js_image_desc" class="share_notice js_underline_content">把剧本拆解为可拍摄、可绘制的详细分镜，覆盖五种分镜文法与八种视觉画风。<br><span class="wx_english_text_left">由剧本创作 skill 谱系延伸而来，遵循 skill 目录与格式规范。</span></p>',
+  '<h1 class="rich_media_title">周末市集手记，十张现场照片。</h1>',
+  '<p id="js_image_desc" class="share_notice js_underline_content">十月的周六在旧厂房里逛了一场手作市集，顺手拍下摊位与来往的人。<br><span class="wx_english_text_left">摊位以陶器和木作为主，午后光线从高窗落下来。</span></p>',
   '<div class="reward_area"><p><span>微信扫一扫赞赏作者</span><strong>微信扫一扫赞赏作者</strong></p><a role="button">钟意作者</a></div>',
-  '<div class="album_con"><span class="album_tag_pre">收录于</span><span class="album_tag_name">影视类skill</span></div>',
+  '<div class="album_con"><span class="album_tag_pre">收录于</span><span class="album_tag_name">陶木器物</span></div>',
   '<div class="rich_media_meta_list"><span id="js_ip_wording">陕西</span><span id="publish_time">10月17日</span><span id="modify_time">2026年11月30日</span></div>',
   '</div></div></div></div>',
-  '<div class="rich_media_area_extra"><div id="js_wx_follow_nickname"><span class="nickNameSpan">剧析</span></div></div>',
+  '<div class="rich_media_area_extra"><div id="js_wx_follow_nickname"><span class="nickNameSpan">示例号</span></div></div>',
   '</div></div></div></div></body></html>',
 ].join("\n");
 const URL_NO_DESC = "https://mp.weixin.qq.com/s/NoDescPicturePost01";
@@ -111,10 +110,10 @@ try {
   assert.ok(media.every((f) => !/WATERMARK|PLACEHOLDER/.test(f.url)), "不得混入水印小图或隐藏占位首图");
   for (let i = 0; i < media.length; i++) {
     const ext = i === 3 ? "png" : "jpg";
-    assert.match(media[i].filename, new RegExp("/images/\\d{4}\\.10\\.17_画分镜Skill，可绘制详细分镜。-0" + (i + 1) + "\\." + ext + "$"), "图片命名 " + (i + 1));
+    assert.match(media[i].filename, new RegExp("/images/\\d{4}\\.10\\.17_周末市集手记，十张现场照片。-0" + (i + 1) + "\\." + ext + "$"), "图片命名 " + (i + 1));
   }
-  assert.match(md.filename, /^Clipper\/画分镜Skill，可绘制详细分镜。\/\d{4}\.10\.17_画分镜Skill，可绘制详细分镜。_剧析\.md$/, "md 路径要用标题/日期/号名");
-  assert.match(md.text, /^---\n来源: 微信公众号\n作者: 剧析\n/, "frontmatter 作者取页面号名");
+  assert.match(md.filename, /^Clipper\/周末市集手记，十张现场照片。\/\d{4}\.10\.17_周末市集手记，十张现场照片。_示例号\.md$/, "md 路径要用标题/日期/号名");
+  assert.match(md.text, /^---\n来源: 微信公众号\n作者: 示例号\n/, "frontmatter 作者取页面号名");
   assert.match(md.text, /时间: \d{4}-10-17_00:00:00/, "只有月日的发布日期要补上推断年份");
   assert.equal((md.text.match(/!\[[^\]]*\]\(/g) || []).length, 5, "正文引用数 == 媒体数");
   const refs = [...md.text.matchAll(/^!\[(\d+)\]\(([^)]+)\)$/gm)];
@@ -123,13 +122,13 @@ try {
     const name = media[i].filename.split("/").pop();
     assert.ok(refs[i][2].endsWith("/" + name), "引用 #" + (i + 1) + " 指向对应媒体文件");
   }
-  const descAt = md.text.indexOf("把剧本拆解为可拍摄");
+  const descAt = md.text.indexOf("十月的周六");
   const imgAt = md.text.indexOf("![1]");
   assert.ok(imgAt > 0 && descAt > imgAt, "图片列表在说明文字之前（页面顺序：图在上、文在下）");
-  assert.ok(md.text.includes("由剧本创作 skill 谱系延伸而来，遵循 skill 目录与格式规范。"), "<br> 后的说明要保留");
-  assert.ok(!/微信扫一扫赞赏作者|钟意作者|收录于|影视类skill|已修改|陕西/.test(md.text), "赞赏/专辑/修改时间/IP 等界面文案不得进正文");
+  assert.ok(md.text.includes("摊位以陶器和木作为主，午后光线从高窗落下来。"), "<br> 后的说明要保留");
+  assert.ok(!/微信扫一扫赞赏作者|钟意作者|收录于|陶木器物|已修改|陕西/.test(md.text), "赞赏/专辑/修改时间/IP 等界面文案不得进正文");
   const h1 = md.text.split("\n").filter((line) => line.startsWith("# "));
-  assert.deepEqual(h1, ["# 画分镜Skill，可绘制详细分镜。"], "正文只有一个 H1 标题");
+  assert.deepEqual(h1, ["# 周末市集手记，十张现场照片。"], "正文只有一个 H1 标题");
 
   console.log("md", md.filename);
   console.log("图片", media.length, "张，全部为 data-src 原图");
@@ -170,8 +169,8 @@ try {
   assert.deepEqual(media2.map((f) => f.url), EXPECTED, "无说明时仍按轮播顺序取 data-src 原图");
   assert.equal((md2.text.match(/!\[[^\]]*\]\(/g) || []).length, 5, "无说明时正文引用数 == 媒体数");
   const h12 = md2.text.split("\n").filter((line) => line.startsWith("# "));
-  assert.deepEqual(h12, ["# 画分镜Skill，可绘制详细分镜。"], "无说明时仍只有一个 H1 标题");
-  assert.ok(!/微信扫一扫赞赏作者|钟意作者|收录于|影视类skill|已修改|陕西/.test(md2.text), "无说明时界面文案也不得进正文");
+  assert.deepEqual(h12, ["# 周末市集手记，十张现场照片。"], "无说明时仍只有一个 H1 标题");
+  assert.ok(!/微信扫一扫赞赏作者|钟意作者|收录于|陶木器物|已修改|陕西/.test(md2.text), "无说明时界面文案也不得进正文");
   await page2.close();
 
   console.log("无说明图片消息", media2.length, "张，全部为 data-src 原图");

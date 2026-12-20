@@ -13,6 +13,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { PW_EXE, loadPlaywright } from "./_env.mjs";
 
 /* smzdm 的正文图全在 am.zdmimg.com，且它的 walkBody 要真的取到图才补占位符。
  * 外网被 route.abort 掉，所以起一个本地图片服务顶上——和 smzdm-run.mjs 同一套办法。 */
@@ -36,15 +37,11 @@ const imgServer = http.createServer((req, res) => {
 await new Promise((r) => imgServer.listen(0, "127.0.0.1", r));
 const IMG_BASE = `http://127.0.0.1:${imgServer.address().port}`;
 
-const PW_DEFAULT =
-  "C:/Users/China/.workbuddy-ai/binaries/node/workspace/node_modules/playwright/index.js";
-const pw = await import(pathToFileURL(path.resolve(process.env.PW || PW_DEFAULT)).href);
-const { chromium } = pw.default ?? pw;
+const { chromium } = await loadPlaywright();
 
 const EXT = process.env.EXT_DIR || path.resolve(".");
 const BROWSER =
-  process.env.PW_EXE ||
-  "C:/Users/China/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe";
+  PW_EXE;
 
 const GOLDEN = path.join(EXT, "test", "golden");
 const check = process.argv.includes("--check");

@@ -10,12 +10,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PW_EXE, loadPlaywright } from "./_env.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
-const PW_DIR = process.env.PW_ROOT || "C:/Users/China/.workbuddy-ai/binaries/node/workspace/node_modules";
-const pw = await import(new URL("file:///" + path.join(PW_DIR, "playwright/index.js").replace(/\\/g, "/")).href);
-const { chromium } = pw.default ?? pw;
+const { chromium } = await loadPlaywright();
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 const STREAM = {
@@ -56,7 +55,7 @@ const pageHtml = (stream) => `<!doctype html><meta charset="utf-8">
 <script>${read("js/rn-format.js")}</script>
 <script>${read("content/index.js")}</script>`;
 
-const exe = process.env.PW_EXE || "C:/Users/China/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe";
+const exe = PW_EXE;
 const browser = await chromium.launch({ executablePath: exe, headless: true });
 let fails = 0;
 const ok = (name, cond, extra) => {

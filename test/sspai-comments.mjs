@@ -7,10 +7,10 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PW_EXE, PW_MODULE } from "./_env.mjs";
 
 const require = createRequire(import.meta.url);
-const PW_ROOT = process.env.PW_ROOT || "C:/Users/China/.workbuddy-ai/binaries/node/workspace/node_modules";
-const { chromium } = require(path.join(PW_ROOT, "playwright"));
+const { chromium } = require(PW_MODULE);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXT = path.resolve(HERE, "..");
@@ -30,8 +30,7 @@ const PNG = Buffer.from(
 
 const browser = await chromium.launch({
   executablePath:
-    process.env.CHROME_BIN ||
-    "C:/Users/China/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe",
+    process.env.CHROME_BIN || PW_EXE,
   headless: true,
 });
 const page = await browser.newPage();
@@ -64,12 +63,16 @@ await page.addInitScript(() => {
 
 await page.goto("https://sspai.com/post/117510", { waitUntil: "domcontentloaded" });
 await page.addStyleTag({ path: path.join(EXT, "content/sspai.css") });
+/* 快照的站点样式被拦成空响应，未样式化的吸顶页头会盖住正文里的胶囊；隐藏站点页头，只测本扩展 UI */
+await page.addStyleTag({ content: "#app-head{display:none!important}" });
 // 快照里没有我们的脚本，手动注入（顺序照 manifest：rn-format → dom-to-md → sspai）
 await page.addScriptTag({ content: read("js/rn-format.js") });
 await page.addScriptTag({ content: read("content/dom-to-md.js") });
 await page.addScriptTag({ content: read("content/sspai.js") });
 
 await page.waitForSelector(".sspai-xhx-slot", { timeout: 5000 });
+/* 快照带吸顶页头；先把胶囊滚到视口中部，避免鼠标点落在页头覆盖层上 */
+await page.evaluate(() => document.querySelector(".sspai-xhx-slot").scrollIntoView({ block: "center" }));
 await page.hover(".sspai-xhx-slot");
 await page.waitForFunction(() => document.querySelector(".sspai-xhx-qhead .cnt")?.textContent, null, { timeout: 5000 });
 
@@ -88,6 +91,7 @@ ok(!!mdPlain && !mdPlain.includes("## 评论"), `「正文」不含评论区（$
 
 /* 正文+回复：md 里必须有评论区，且有嵌套回复 */
 await page.waitForFunction(() => !document.querySelector(".sspai-xhx-act").disabled, null, { timeout: 10000 });
+await page.evaluate(() => document.querySelector(".sspai-xhx-slot").scrollIntoView({ block: "center" }));
 await page.hover(".sspai-xhx-slot");
 await page.evaluate(() => (window.__sent.length = 0));
 await page.click('.sspai-xhx-act[data-comments="1"]');
