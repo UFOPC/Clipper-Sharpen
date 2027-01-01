@@ -49,7 +49,10 @@ function makeEl(id) {
     hidden: false,
     disabled: false,
     listeners: {},
+    attrs: {},
     classList: { toggle() {}, add() {}, remove() {} },
+    setAttribute(name, value) { this.attrs[name] = value; },
+    getAttribute(name) { return this.attrs[name] || null; },
     addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
   };
   return el;
@@ -179,6 +182,7 @@ const order = (env) => env.calls.map((c) => c[0]).filter((n) => n === "request" 
   check("拒绝授权：不调用 showDirectoryPicker", !env.calls.some((c) => c[0] === "picker"));
   check("拒绝授权：不覆盖已保存目录", env.store.saveDirHandle === oldHandle);
   check("拒绝授权：状态栏说明未授予", env.els["save-dir-status"].textContent.includes("未授予站点图床访问权限"));
+  check("错误状态用 role=alert 播报", env.els["save-dir-status"].getAttribute("role") === "alert");
   check("拒绝授权：按钮恢复可用", env.els["pick-save-dir"].disabled === false);
 }
 

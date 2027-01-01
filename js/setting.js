@@ -22,6 +22,7 @@ document.getElementById('site-count').textContent =
   const resetBtn = document.getElementById('reset-save-dir');
   const statusEl = document.getElementById('save-dir-status');
   if (!currentEl || !noteEl || !pickBtn || !resetBtn || !statusEl) return;
+  let refreshing = false;
 
   const DEFAULT_PATH = '默认：浏览器下载目录 / Clipper/';
   const DEFAULT_NOTE = '所有内容保存在浏览器默认下载目录下的 Clipper/ 里，与浏览器自带下载分开。';
@@ -61,6 +62,9 @@ document.getElementById('site-count').textContent =
   }
 
   function setStatus(text, isError) {
+    /* 先切 role 再改文本：role=status 隐含 polite，role=alert 隐含 assertive，
+     * 不额外写 aria-live（它会覆盖 alert 的 assertive 语义）。 */
+    statusEl.setAttribute('role', isError ? 'alert' : 'status');
     statusEl.textContent = text || '';
     statusEl.classList.toggle('is-error', !!isError);
   }
@@ -95,26 +99,29 @@ document.getElementById('site-count').textContent =
   }
 
   /* 恢复默认目录后交还这批可选权限（下次选自定义目录会重新询问）。失败不影响恢复。 */
-  function releaseMediaHosts() {
+  async function releaseMediaHosts() {
     const origins = optionalOrigins();
     if (!origins.length || !chrome.permissions || typeof chrome.permissions.remove !== 'function') return;
     try {
-      const done = chrome.permissions.remove({ origins });
-      if (done && typeof done.catch === 'function') done.catch(() => {});
+      await chrome.permissions.remove({ origins });
     } catch { /* 忽略 */ }
   }
 
   async function refresh() {
+    refreshing = true;
+    try {
     let handle = null;
     try { handle = await getSavedDir(); } catch (error) { setStatus('读取下载目录设置失败：' + String((error && error.message) || error), true); }
     if (!handle) {
-      currentEl.textContent = DEFAULT_PATH;
-      noteEl.textContent = DEFAULT_NOTE;
-      resetBtn.hidden = true;
-      pickBtn.textContent = '选择自定义文件夹…';
-      return;
-    }
-    const perm = await permissionOf(handle);
+    currentEl.textContent = DEFAULT_PATH;
+    noteEl.textContent = DEFAULT_NOTE;
+    resetBtn.hidden = true;
+    pickBtn.textContent = '选择自定义文件夹…';
+    syncTree(false);
+    return;
+  }
+  syncTree(true);
+  const perm = await permissionOf(handle);
     const hostsOk = await hostsGranted();
     currentEl.textContent = `自定义：${handle.name || '已选文件夹'}/`;
     noteEl.textContent = perm === 'granted'
@@ -124,6 +131,23 @@ document.getElementById('site-count').textContent =
       : '该文件夹的写入权限已失效（扩展重载或浏览器重启后会这样）。点下方「重新选择并授权…」，在系统文件夹对话框里重新选中同一个文件夹（浏览器会记住上次位置），点「选择文件夹」即可恢复。';
     resetBtn.hidden = false;
     pickBtn.textContent = perm === 'granted' && hostsOk ? '更换文件夹…' : '重新选择并授权…';
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  /* 目录结构示意跟随模式：自选目录写入 <所选文件夹>/<标题>/，不再套一层 Clipper/。 */
+  function syncTree(custom) {
+    const label = document.getElementById('dir-tree-label');
+    const tree = document.getElementById('dir-tree');
+    if (!label || !tree) return;
+    if (!tree.dataset.defaultText) tree.dataset.defaultText = tree.textContent;
+    label.textContent = custom
+      ? '所选文件夹 / 一篇笔记一个文件夹（不再额外套 Clipper/）'
+      : 'Clipper/ 独立目录 · 一篇笔记一个文件夹';
+    tree.textContent = custom
+      ? tree.dataset.defaultText.replace(/^Clipper\//, '<所选文件夹>/')
+      : tree.dataset.defaultText;
   }
 
   /* 浏览器自带弹窗很窄，原生目录选择器弹出时弹窗可能被关掉导致句柄拿不到。
@@ -140,18 +164,21 @@ document.getElementById('site-count').textContent =
   }
 
   pickBtn.addEventListener('click', async () => {
-    setStatus('');
-    if (await isPopup()) {
-      setStatus('已在新标签页打开设置页，请在那边选择文件夹。');
-      try { chrome.runtime.openOptionsPage(); } catch { /* 忽略 */ }
-      return;
-    }
-    if (typeof showDirectoryPicker !== 'function') {
-      setStatus('当前浏览器不支持自选文件夹，请继续使用默认目录。', true);
-      return;
-    }
+    /* 同步上锁：isPopup() 要等一次 IPC，期间按钮仍可点会并发触发两套权限/目录流程。
+     * 所有早退都放进 try，finally 一定把按钮恢复。 */
+    if (pickBtn.disabled || resetBtn.disabled || refreshing) return;
     pickBtn.disabled = true;
+    setStatus('');
     try {
+      if (await isPopup()) {
+        setStatus('已在新标签页打开设置页，请在那边选择文件夹。');
+        try { chrome.runtime.openOptionsPage(); } catch { /* 忽略 */ }
+        return;
+      }
+      if (typeof showDirectoryPicker !== 'function') {
+        setStatus('当前浏览器不支持自选文件夹，请继续使用默认目录。', true);
+        return;
+      }
       /* 顺序：先要图床 host 权限，再弹文件夹选择框。
        * 没有这批可选权限，后台写自选目录时取不回任何站点的媒体字节；拒绝/关窗则停在原地，
        * 不动原有设置（继续用默认目录或已保存的文件夹）。 */
@@ -196,11 +223,14 @@ document.getElementById('site-count').textContent =
   });
 
   resetBtn.addEventListener('click', async () => {
+    if (resetBtn.disabled || pickBtn.disabled || refreshing) return;
     resetBtn.disabled = true;
     setStatus('');
     try {
       await putSavedDir(null);
-      releaseMediaHosts();
+      /* 等权限真正交还再放开按钮，否则随后的 pick 会看到尚未撤销的 origins，
+       * 跳过授权又随后被这里的 remove 收回。 */
+      await releaseMediaHosts();
       setStatus('已恢复默认下载目录（浏览器默认下载目录 / Clipper/）');
     } catch (error) {
       setStatus('恢复默认失败：' + String((error && error.message) || error), true);

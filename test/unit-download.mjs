@@ -252,5 +252,25 @@ const empty = await ask({ type: "download", downloadId: "no-such-task" });
 ok(empty.failed.length === 1, "download 取到空清单必须报失败，不能报「已保存」");
 ok(empty.done === 0, "空清单 done 为 0");
 
+console.log("\n[12] IndexedDB 读失败：downloadFiles / downloadUrl 同时回 error 与真实文件名 failed");
+{
+  const original = globalThis.indexedDB.open;
+  globalThis.indexedDB.open = () => {
+    const request = {};
+    queueMicrotask(() => { request.error = new Error("IDB unavailable"); request.onerror && request.onerror(); });
+    return request;
+  };
+  try {
+    const batch = await ask({ type: "downloadFiles", data: { files: [{ filename: "Clipper/标题/a.jpg", url: "https://cdn.test/a.jpg" }] } });
+    ok(batch.error && batch.failed.length === 1 && batch.failed[0].filename === "Clipper/标题/a.jpg",
+      "downloadFiles 抛错带回真实文件名与 error");
+    const single = await ask({ type: "downloadUrl", data: { filename: "Clipper/标题/v.mp4", url: "https://cdn.test/v.mp4", mdFilename: "Clipper/标题/v.md", md: "# v" } });
+    ok(single.error && single.failed.length === 2 && single.failed.some((f) => f.filename === "Clipper/标题/v.mp4") && single.failed.some((f) => f.filename === "Clipper/标题/v.md"),
+      "downloadUrl 抛错带回媒体与 md 的真实文件名");
+  } finally {
+    globalThis.indexedDB.open = original;
+  }
+}
+
 console.log(fails.length ? `\n✗ ${fails.length} 项未通过` : "\n✓ 全部通过");
 if (fails.length) process.exit(1);

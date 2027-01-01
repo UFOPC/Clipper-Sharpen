@@ -41,13 +41,27 @@
    * 文件名、后面还要不要接日期与后缀，在那里截多短都可能是错的。
    * 判据与切片都按码点走：含代理对（emoji 之外的生僻字也是）时 text.length 会多算一倍，
    * 拿它当判据会在「码点没超」的情况下白跑一遍切片。先看码元数不超就直接返回，省掉展开。 */
-  const MAX_TITLE = 60;
-  const MAX_NICK = 24;
-  const clamp = (text, max) => {
-    if (text.length <= max) return text;
-    const chars = [...text];
-    return chars.length > max ? chars.slice(0, max).join("") : text;
-  };
+const MAX_TITLE = 60;
+const MAX_NICK = 24;
+const clamp = (text, max) => {
+  if (text.length <= max) return text;
+  const chars = [...text];
+  return chars.length > max ? chars.slice(0, max).join("") : text;
+};
+/* 按 UTF-16 码元截断：chrome.downloads 与 background.js 的 MAX_RELATIVE_PATH=180
+ * 都是按码元计数的，增补平面汉字一个码点占 2 个码元，只按码点截断会让路径超闸门。 */
+const clampUnits = (text, units) => {
+  if (text.length <= units) return text;
+  let out = "";
+  let used = 0;
+  for (const ch of text) {
+    if (used + ch.length > units) break;
+    out += ch;
+    used += ch.length;
+  }
+  return out;
+};
+const MAX_PATH_UNITS = 180;
 
   // 标题里的空白与括号只制造路径噪音；作者名仍按 name() 的通用规则处理。
   const TITLE_NOISE = /[\s()（）\[\]【】{}｛｝]/g;
@@ -81,13 +95,17 @@
    * MD 主干含作者；其余产物一律使用不带作者的 mediaStem。 */
   /* 顶层目录名：浏览器下载 API 只能给相对默认下载目录的路径，所以用一个固定根目录
    * 把小红虾的产物和 Edge/Chrome 自带下载隔开，不混在下载根目录里。 */
-  const DOWNLOAD_ROOT = "Clipper";
-  function layout(title, nick, ms) {
-    const named = !!(titleName(title) || nickName(nick));
-    const stem = named ? base(title, nick, ms) : "未命名文件";
-    const mediaStem = named ? assetBase(title, ms) : "未命名文件";
-    const directory = dir(title, nick, ms);
-    const prefix = [DOWNLOAD_ROOT, directory].filter(Boolean).join("/") + "/";
+const DOWNLOAD_ROOT = "Clipper";
+function layout(title, nick, ms) {
+  const date = dateParts(ms).date;
+  let t = titleName(title);
+  let n = nickName(nick);
+  const compose = () => {
+    const named = !!(t || n);
+    const directory = t || ("未命名文件_" + (n || "未知作者") + "_" + date);
+    const prefix = DOWNLOAD_ROOT + "/" + directory + "/";
+    const stem = named ? [date, t, n].filter(Boolean).join("_") : "未命名文件";
+    const mediaStem = named ? [date, t].filter(Boolean).join("_") : "未命名文件";
     return {
       prefix,
       stem,
@@ -95,7 +113,27 @@
       md: prefix + stem + ".md",
       comments: prefix + mediaStem + "-comments.json",
     };
+  };
+  /* 按最坏后缀估（三位以上序号、5 字符扩展名 .webp），给 commentPath 的未填充序号留足余量。 */
+  const longest = (o) => Math.max(
+    o.md.length,
+    o.comments.length,
+    o.prefix.length + "images/".length + o.mediaStem.length + "-999.webp".length,
+    o.prefix.length + "media/".length + o.mediaStem.length + "-999.mp4".length,
+    o.prefix.length + "comments/".length + o.mediaStem.length + "-999-c999.webp".length,
+  );
+  let out = compose();
+  /* 最终闸门按码元计，覆盖 md 与所有兄弟文件（媒体/评论路径可能比 md 更长）：
+   * 超 180 时先削作者，再削标题；切到整字符，不切半代理对。 */
+  while (longest(out) > MAX_PATH_UNITS) {
+    const over = longest(out) - MAX_PATH_UNITS;
+    if (n) n = clampUnits(n, Math.max(0, n.length - over));
+    else if (t) t = clampUnits(t, Math.max(0, t.length - over));
+    else break;
+    out = compose();
   }
+  return out;
+}
 
   function mediaPath(stem, index, extension, video = false) {
     return (video ? "media/" : "images/") + stem + "-" + pad(index) + extension;

@@ -156,7 +156,7 @@ async function savedUrl(extra = {}) {
 }
 
 ok("background 兜底（无 videoUrl）选有声的 720P mp4", (await savedUrl()) === "https://cdn.test/720-audio.mp4", await savedUrl());
-ok("background 收到面板显式 videoUrl 时以它为准", (await savedUrl({ videoUrl: "https://cdn.test/720-audio.mp4" })) === "https://cdn.test/720-audio.mp4");
+ok("background 收到面板显式 videoUrl 时以它为准", (await savedUrl({ videoUrl: "https://cdn.test/1080-fmp4.m4s" })) === "https://cdn.test/1080-fmp4.m4s");
 
 /* ⑤ 只有无声档时 background 不丢视频：选像素最大的无声档 */
 values.clear();

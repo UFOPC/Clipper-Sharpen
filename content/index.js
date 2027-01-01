@@ -152,12 +152,12 @@
   function createPanel() {
     const panel = document.createElement("div");
     panel.className = "xhx-download-more";
-    panel.innerHTML = '<div class="xhx-quality" hidden><div class="xhx-qhead">视频清晰度</div><div class="xhx-opts"></div></div>' +
+    panel.innerHTML = '<div class="xhx-quality" hidden><div class="xhx-qhead">视频清晰度</div><div class="xhx-opts" role="radiogroup" aria-label="视频清晰度"></div></div>' +
       '<div class="xhx-photo-row" hidden><div class="xhx-photo-key">图片<span class="cnt"></span></div>' +
       '<div class="xhx-photo-seg"><button type="button" data-value="1">下载</button><button type="button" data-value="0">跳过</button></div></div>' +
       '<div class="xhx-divider"></div>' +
-      '<div class="xhx-download-direct xhx-download-btn xhx-act-primary">正文</div>' +
-      '<div class="xhx-act-row"><div class="xhx-download-direct xhx-download-with-comment xhx-download-btn xhx-act-ghost" title="带上评论">正文+回复</div></div>' +
+      '<div class="xhx-download-direct xhx-download-btn xhx-act-primary" role="button" tabindex="0">正文</div>' +
+      '<div class="xhx-act-row"><div class="xhx-download-direct xhx-download-with-comment xhx-download-btn xhx-act-ghost" role="button" tabindex="0" title="带上评论">正文+回复</div></div>' +
       '<div class="xhx-origin-slot"></div>';
     return panel;
   }
@@ -209,6 +209,8 @@
 
     const button = document.createElement("div");
     button.title = "下载无水印原始视频";
+    button.setAttribute("role", "button");
+    button.tabIndex = 0;
     button.className = "xhx-download-direct xhx-download-video xhx-download-btn xhx-act-ghost";
     button.textContent = "原视频";
     button.onclick = (event) => {
@@ -265,7 +267,7 @@
 
   /* 档位列表进面板。只有一档时也照样画一行——早先为了「不显示只有一项的单选」直接不画，
    * 结果面板看起来跟图文贴一模一样，用户以为没识别到视频。一行也画，至少能看出视频被认出来了。 */
-  function renderQuality(container, panel, list, defaultIndex) {
+  function renderQuality(container, panel, list, defaultIndex, allowVideoUrl = true) {
     const quality = panel.querySelector(".xhx-quality");
     const options = panel.querySelector(".xhx-opts");
     quality.hidden = false;
@@ -274,6 +276,9 @@
     list.forEach((item, index) => {
       const row = document.createElement("div");
       row.className = "xhx-opt" + (index === defaultIndex ? " is-on" : "") + (item.silent ? " is-silent" : "");
+      row.setAttribute("role", "radio");
+      row.setAttribute("tabindex", index === defaultIndex ? "0" : "-1");
+      row.setAttribute("aria-checked", index === defaultIndex ? "true" : "false");
       row.innerHTML = '<span class="dot"></span><span class="txt"><span class="res"></span><span class="size"></span></span>';
       row.querySelector(".res").textContent = item.res;
       const sizeEl = row.querySelector(".size");
@@ -286,10 +291,32 @@
       row.onclick = (event) => {
         event.preventDefault();
         event.stopPropagation();
-        options.querySelectorAll(".xhx-opt").forEach((option) => option.classList.remove("is-on"));
+        options.querySelectorAll(".xhx-opt").forEach((option) => {
+          option.classList.remove("is-on");
+          option.setAttribute("aria-checked", "false");
+          option.setAttribute("tabindex", "-1");
+        });
         row.classList.add("is-on");
-        container.dataset.videoUrl = index === 0 ? "" : item.url;
+        row.setAttribute("aria-checked", "true");
+        row.setAttribute("tabindex", "0");
+        /* 显式传所选档位的 URL，不再用 index===0 代表「让后台自己挑」：
+         * 第 0 档常是无声 4K fMP4，后台 bestVideo 会优先有声档，
+         * 用户点它却拿到 720P 有声mp4 就与面板高亮不符。 */
+        if (allowVideoUrl) container.dataset.videoUrl = item.url || "";
         container.classList.add("is-pinned");
+      };
+      row.onkeydown = (event) => {
+        event.stopPropagation();
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          row.click();
+        } else if (["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].includes(event.key)) {
+          event.preventDefault();
+          const rows = [...options.querySelectorAll(".xhx-opt")];
+          const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
+          const next = rows[(rows.indexOf(row) + step + rows.length) % rows.length];
+          if (next) { next.click(); next.focus(); }
+        }
       };
       options.appendChild(row);
       if (!item.url) return;
@@ -301,8 +328,11 @@
       }).catch(() => {});
     });
 
-    // 非第 0 档必须显式传 URL，否则后台仍会自行选择最大档。
-    container.dataset.videoUrl = defaultIndex > 0 && list[defaultIndex].url ? list[defaultIndex].url : "";
+    /* 面板选中的档位一律显式传给后台，保证与高亮一致（含第 0 档）。
+     * 但图文混合笔记（note.type !== "video"）的主视频流并未作为独立文件加入清单，
+     * 传 videoUrl 会覆盖第一张实况图的视频 URL——这类笔记只展示档位，不传 URL。 */
+    container.dataset.videoUrl = allowVideoUrl && list[defaultIndex] && list[defaultIndex].url
+      ? list[defaultIndex].url : "";
   }
 
   async function fillQuality(container, panel, noteId) {
@@ -318,13 +348,13 @@
     if (!list.length) {
       /* 视频贴但一档都摊不出来（stream 结构变了、或页面还没把播放地址补进来）：
        * 仍然显示「视频清晰度 / 原始画质」，让用户看见已识别为视频；保存时后台自己挑最高档。 */
-      if (isVideo) renderQuality(container, panel, [{ res: "原始画质", url: "" }], 0);
+      if (isVideo) renderQuality(container, panel, [{ res: "原始画质", url: "" }], 0, strictVideo);
       else {
         fillPhotoPanel(container, panel, note);
         return;
       }
     } else {
-      renderQuality(container, panel, list, Math.max(0, RN.pickDefaultQuality ? RN.pickDefaultQuality(list) : 0));
+      renderQuality(container, panel, list, Math.max(0, RN.pickDefaultQuality ? RN.pickDefaultQuality(list) : 0), strictVideo);
     }
 
     /* 只有严格 type=video 才把 imageList 当封面；图文混合笔记仍走原有图片逻辑。 */
@@ -408,11 +438,44 @@
     container.appendChild(panel);
     container.appendChild(createProgress());
     container.onclick = onDownloadClick;
-    container.onmouseenter = () => {
+    /* role="button" 放在 .xhx-download-main 上，不放外层容器：
+     * ARIA button 的子元素会被当作 presentational，若套住整个下拉面板，
+     * 里面的 radiogroup / radio / 按钮就无法被读屏正确播报。 */
+    const trigger = container.querySelector(".xhx-download-main");
+    trigger.setAttribute("role", "button");
+    trigger.tabIndex = 0;
+    trigger.title = "小红虾 · 下载这篇笔记";
+    trigger.onkeydown = (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      /* 先拦默认与冒泡（含长按 repeat），避免站点把 Space/Enter 当作播放/滚动快捷键。 */
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      onDownloadClick(event);
+    };
+    panel.addEventListener("keydown", (event) => {
+      const action = event.target && event.target.closest && event.target.closest(".xhx-download-direct");
+      if (!action || (event.key !== "Enter" && event.key !== " ")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      action.click();
+    });
+    const loadPanel = () => {
       pinGap(container);
       fillQuality(container, panel, noteId).catch(() => {});
       probeOriginalVideo(container, panel, noteContainer, noteId).catch(() => {});
     };
+    /* 鼠标悬停只懒加载数据，不 pin：移开后由 CSS :hover 自然收起；
+     * 键盘聚焦才 pin，保证 Tab 进面板后不会被收起。 */
+    container.onfocusin = () => {
+      container.classList.add("is-pinned");
+      loadPanel();
+    };
+    container.onfocusout = (event) => {
+      if (!container.contains(event.relatedTarget)) container.classList.remove("is-pinned");
+    };
+    container.onmouseenter = loadPanel;
     mount.appendChild(container);
     pinGap(container);
   }

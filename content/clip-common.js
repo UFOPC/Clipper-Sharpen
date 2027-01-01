@@ -456,6 +456,7 @@
         button.setAttribute("aria-expanded", "true");
         renderSeg();
         renderHint();
+        place();
       });
       dock.addEventListener("mouseleave", closePanel);
       for (const seg of panel.querySelectorAll(".xhx-dz-seg")) seg.addEventListener("click", (event) => {
@@ -499,11 +500,12 @@
       };
       /* 胶囊与站方交互元素 / 吸顶页头相撞时，在竖直方向找最近的空位。
        * 用矩形相交判定（不是几个采样点 —— 胶囊高 34px，交互元素只压住底边 4px 时
-       * 采样点会漏掉）。交互元素取 checkVisibility 过滤后的真实矩形；吸顶栏再到
-       * elementsFromPoint 里看一眼，避免胶囊落在页头的空白段上。全部用视口坐标。 */
+       * 采样点会漏掉）。全部几何量在每次 place() 里只采一次，候选位置由障碍边缘生成，
+       * 不再每 2px 扫一遍并反复调用 elementsFromPoint（密集卡片页会卡主线程）。 */
       const INTERACTIVE = "a[href], button, [role='button'], input, select, textarea, [onclick], [tabindex]:not([tabindex='-1'])";
-      const collectBlockers = () => {
-        const out = [];
+      const collectGeometry = () => {
+        const rects = [];
+        const sticky = [];
         for (const el of document.querySelectorAll(INTERACTIVE)) {
           if (dock.contains(el)) continue;
           if (typeof el.checkVisibility === "function"
@@ -511,60 +513,92 @@
           if (window.getComputedStyle(el).pointerEvents === "none") continue;
           const box = el.getBoundingClientRect();
           if (box.width < 2 || box.height < 2) continue;
-          out.push({ left: box.left, right: box.right, top: box.top, bottom: box.bottom });
+          rects.push({ left: box.left, right: box.right, top: box.top, bottom: box.bottom });
         }
-        return out;
-      };
-      const stickyBarAt = (x, y) => {
-        for (const el of document.elementsFromPoint(x, y)) {
-          if (!el || dock.contains(el)) continue;
+        for (const el of document.querySelectorAll("header, [class*='header'], [class*='nav'], [id*='header']")) {
+          if (dock.contains(el)) continue;
           const style = window.getComputedStyle(el);
-          if ((style.position === "fixed" || style.position === "sticky")
-            && el.getBoundingClientRect().height <= 200) return true;
+          if (style.position !== "fixed" && style.position !== "sticky") continue;
+          const box = el.getBoundingClientRect();
+          if (box.height < 2 || box.height > 200) continue;
+          sticky.push({ left: box.left, right: box.right, top: box.top, bottom: box.bottom });
         }
-        return false;
+        return { rects, sticky };
       };
+      let lastPanelHeight = 220;
       const place = () => {
         const r = button.getBoundingClientRect();
         const width = r.width || 80;
         const height = r.height || 34;
         const left = r.left;
         const right = r.right;
-        const maxTop = Math.max(12, window.innerHeight - height - 4);
-        const wanted = Math.max(12, Math.min(Math.round(anchorTop()), maxTop));
-        const blockers = collectBlockers();
+        if (!panel.hidden) lastPanelHeight = Math.max(lastPanelHeight, panel.offsetHeight || 0);
+        /* 预留量与面板开合无关：否则 hover 展开瞬间改变 maxTop 会让按钮跳动并触发 mouseleave 抖动。
+         * 额外加 10px 覆盖 dock 的 flex gap，保证面板底边始终在视口内。 */
+        const reserve = Math.max(lastPanelHeight, 180) + 10;
+        const maxTop = Math.max(12, window.innerHeight - height - reserve - 4);
+        const anchor = Math.round(anchorTop());
+        const wanted = Math.max(12, Math.min(anchor, maxTop));
+        /* 不做几何缓存早退：异步卡片、广告位或吸顶栏变化时常不伴随滚动/尺寸变化，
+         * 缓存会把胶囊卡在重叠位置；首选位置无碰撞时下方已直接短路，成本可控。 */
+        const { rects, sticky } = collectGeometry();
         const penalty = (top) => {
           let score = 0;
-          for (const b of blockers) {
+          for (const b of rects) {
             const overlapX = Math.min(right, b.right) - Math.max(left, b.left);
             const overlapY = Math.min(top + height, b.bottom) - Math.max(top, b.top);
             if (overlapX > 0 && overlapY > 0) score += overlapX * overlapY;
           }
-          /* 吸顶栏只看顶部那条窄带：采样 top+1 能发现「只压住 2px」的情况。 */
-          if (stickyBarAt(left + width / 2, top + 1) || stickyBarAt(left + width / 2, top + height / 2)) score += 1e6;
+          for (const b of sticky) {
+            const overlapX = Math.min(right, b.right) - Math.max(left, b.left);
+            const overlapY = Math.min(top + height, b.bottom) - Math.max(top, b.top);
+            if (overlapX > 0 && overlapY > 0) score += 1e6;
+          }
+          /* 兜底：按按钮中线采样吸顶栏，覆盖 class 命名不含 header/nav 的站点。
+           * 候选位置只来自障碍边缘，这里的 elementsFromPoint 调用次数是可控的。 */
+          for (const y of [top + 1, top + height / 2]) {
+            for (const el of document.elementsFromPoint(left + width / 2, y)) {
+              if (!el || dock.contains(el)) continue;
+              const style = window.getComputedStyle(el);
+              if ((style.position === "fixed" || style.position === "sticky")
+                && el.getBoundingClientRect().height <= 200) { score += 1e6; break; }
+            }
+          }
           return score;
         };
+        /* 首选位置无碰撞就直接落定，省掉整套候选位置的 hit-test 开销。 */
+        if (penalty(wanted) === 0) {
+          dock.style.top = wanted + "px";
+          return;
+        }
+        /* 候选位置取障碍上下边缘 + 边界，避免线性扫描整个视口。 */
+        const clampTop = (t) => Math.max(12, Math.min(Math.round(t), maxTop));
+        const candidates = new Set([wanted, 12, maxTop]);
+        for (const b of [...rects, ...sticky]) {
+          candidates.add(clampTop(b.bottom + 2));
+          candidates.add(clampTop(b.top - height - 2));
+        }
+        /* 按距首选位置由近到远评估，遇到第一个零碰撞位置即停；
+         * 全都相撞时取重叠面积最小、距离最近的候选。 */
+        const ordered = [...candidates].sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted));
         let chosen = wanted;
-        if (penalty(wanted) > 0) {
-          /* 首选最近的零重叠位置（先向下再向上，谁近选谁）；全都相撞时选重叠面积最小的。 */
-          let down = null;
-          let up = null;
-          for (let t = wanted + 2; t <= maxTop; t += 2) { if (penalty(t) === 0) { down = t; break; } }
-          for (let t = wanted - 2; t >= 12; t -= 2) { if (penalty(t) === 0) { up = t; break; } }
-          if (down != null || up != null) {
-            chosen = down != null && up != null ? (down - wanted <= wanted - up ? down : up) : (down != null ? down : up);
-          } else {
-            let best = Infinity;
-            for (let t = 12; t <= maxTop; t += 2) {
-              const s = penalty(t);
-              if (s < best) { best = s; chosen = t; }
-            }
+        let best = Infinity;
+        for (const top of ordered) {
+          const score = penalty(top);
+          if (score < best) {
+            best = score;
+            chosen = top;
+            if (score === 0) break;
           }
         }
         dock.style.top = chosen + "px";
       };
       place();
-      window.addEventListener("resize", place);
+      let resizeFrame = 0;
+      window.addEventListener("resize", () => {
+        if (resizeFrame) return;
+        resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; place(); });
+      });
       RN.tickLoop(() => {
         dock.hidden = !config.match.test(location.pathname);
         if (!dock.hidden) place();

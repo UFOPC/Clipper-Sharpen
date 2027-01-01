@@ -10,14 +10,12 @@
  *   1) 附件格要算进「正文」与面板张数；
  *   2) 同一张图既插正文又留在附件格时只出现一次（按 URL 去重）。
  */
-import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PW_EXE, PW_MODULE } from "./_env.mjs";
+import { PW_EXE, loadPlaywright } from "./_env.mjs";
 
-const require = createRequire(import.meta.url);
-const { chromium } = require(PW_MODULE);
+const { chromium } = await loadPlaywright();
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXT = path.resolve(HERE, "..");

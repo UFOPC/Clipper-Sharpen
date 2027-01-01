@@ -120,9 +120,14 @@
   function videoUrlOf(node) {
     if (!node) return "";
     const source = node.querySelector ? node.querySelector("source[src]") : null;
-    const raw = node.currentSrc || node.getAttribute("src") || (source && source.getAttribute("src")) || "";
-    if (!/^https?:\/\//i.test(raw)) return "";
-    return /mpvideo\.qpic\.cn|\.(?:mp4|m4v|mov|webm)(?:[?#]|$)/i.test(raw) ? raw : "";
+    /* MSE 播放时 currentSrc 常是 blob:...，不能因此短路掉 <video src> 上的 mpvideo 直链。
+     * 逐个候选挑第一个「协议 + 域名/扩展名」都合格的 http(s) 地址。 */
+    const candidates = [node.currentSrc, node.getAttribute("src"), source && source.getAttribute("src")];
+    for (const raw of candidates) {
+      if (typeof raw !== "string" || !/^https?:\/\//i.test(raw)) continue;
+      if (/mpvideo\.qpic\.cn|\.(?:mp4|m4v|mov|webm)(?:[?#]|$)/i.test(raw)) return raw;
+    }
+    return "";
   }
 
   /* 图片消息的原图地址。真正的轮播在 #page_top_area 里，每张图是一个带
@@ -254,6 +259,16 @@
     const media = [];
     const byUrl = new Map();
     let truncatedImages = false;
+    /* 类型决定于笔记本身有没有图，不随「跳过图片」变化：这里独立统计正文/轮播里出现的图。 */
+    const imageSeen = new Set();
+    let imageFound = 0;
+    const countImage = (src, index) => {
+      if (src && !imageSeen.has(src)) {
+        imageSeen.add(src);
+        imageFound++;
+      }
+      return onImage ? onImage(src, index) : "";
+    };
 
     const onImage = options.media
       ? (src, index) => {
@@ -280,6 +295,7 @@
     /* 视频：videos 只存真正要落盘的成功项（预取失败/未取到直链的不进 files、不留悬空引用），
      * videoFound + videoMissing 才是「这篇文章里有几段视频」，供类型判断与文末注记。 */
     const videos = [];
+    const videoByUrl = new Map();
     const videoErrors = [];
     let videoFound = 0;
     let videoMissing = 0;
@@ -289,11 +305,30 @@
         videoMissing++;
         return "";
       }
+      /* 同一直链重复出现（成功或失败）只分配一次编号、只报一次错误，
+       * 但保留每次引用的 Markdown 占位；避免 [A, A, B] 编号跳成 1/3 或失败数翻倍。 */
+      const cached = videoByUrl.get(src);
+      if (cached) {
+        if (cached.error || cached.skipped) return "";
+        return `![视频 ${cached.no}](${RN.rel(cached.path)})`;
+      }
+      /* 即使跳过视频下载，也要计入 videoFound，frontmatter 类型才反映笔记本身有视频。 */
       const no = ++videoFound;
-      if (!videoEnabled) return "";
+      if (!videoEnabled) {
+        videoByUrl.set(src, { skipped: true });
+        return "";
+      }
       const prepared = blobs && blobs[src];
       if (prepared && prepared.error) {
         videoErrors.push({ no, error: prepared.error });
+        videoByUrl.set(src, { error: true });
+        return "";
+      }
+      /* 已经预取过（blobs 有值）但这条 src 不在表里：播放器可能换了签名地址，
+       * 直链在后台必 403，宁可省略引用并注记，不留悬空链接。 */
+      if (blobs && !(prepared && prepared.blobUrl)) {
+        videoErrors.push({ no, error: "未取到视频字节" });
+        videoByUrl.set(src, { error: true });
         return "";
       }
       const relPath = NAMING && NAMING.video
@@ -301,6 +336,7 @@
         : RN.mediaPath(layout.mediaStem, no, ".mp4", true);
       const blobUrl = prepared && prepared.blobUrl ? prepared.blobUrl : "";
       videos.push({ url: src, no, path: relPath, fileUrl: blobUrl || src, pageBlob: !!blobUrl });
+      videoByUrl.set(src, { no, path: relPath });
       return `![视频 ${no}](${RN.rel(relPath)})`;
     };
 
@@ -317,26 +353,28 @@
     if (picture) {
       const parts = [];
       let offset = 0;
-      if (onImage) {
-        for (const src of pictureUrls()) {
-          const md = onImage(src, offset++);
-          if (md) parts.push(md);
-        }
+      for (const src of pictureUrls()) {
+        const md = countImage(src, offset++);
+        if (md) parts.push(md);
       }
       if (desc) {
-        const descOnImage = onImage ? (src) => onImage(src, offset++) : null;
+        const descOnImage = (src) => countImage(src, offset++);
         const text = toMarkdown(desc, descOnImage);
         if (text) parts.push(text);
       }
       markdown = parts.join("\n\n");
     } else {
-      markdown = toMarkdown(body, onImage, videoSlot);
+      markdown = toMarkdown(body, countImage, videoSlot);
       if (channel) {
         const list = channelVideos(channel);
         const blocks = [];
         for (const node of list) {
-          const url = videoUrlOf(node);
-          if (url) blocks.push(videoSlot(url));
+          /* 频道容器与 #js_content 重叠时，正文已将这段视频序列化过，别重复引用/重复计数。 */
+          if (typeof body.contains === "function" && body.contains(node)) continue;
+          /* 无条件走 videoSlot：没有直链时它会计入 videoMissing，
+           * 否则「未起播」的视频会被静默吞掉，类型与失败注记都不对。 */
+          const md = videoSlot(videoUrlOf(node));
+          if (md) blocks.push(md);
         }
         if (!list.length && channel.querySelector("#js_mpvedio, .js_mpvedio, video")) videoMissing++;
         markdown = [markdown, ...blocks.filter(Boolean)].filter(Boolean).join("\n\n");
@@ -353,13 +391,13 @@
     }
 
     const front = NAMING && NAMING.frontmatter
-      ? NAMING.frontmatter({ title, account, published, url, timeMs, counts: { images: media.length, videos: videoFound + videoMissing } })
+      ? NAMING.frontmatter({ title, account, published, url, timeMs, counts: { images: imageFound, videos: videoFound + videoMissing } })
       : RN.frontmatter({
         title,
         nick: account,
         timeMs,
         type: "normal",
-        counts: { images: media.length, videos: videoFound + videoMissing },
+        counts: { images: imageFound, videos: videoFound + videoMissing },
         noteId: aid,
         source: "微信公众号",
         url,
@@ -370,8 +408,9 @@
     parts.push(markdown, "");
     /* 超上限被丢掉的那批图必须在产物里说一声，否则 md 看起来完整、实际少一截。 */
     if (truncatedImages) parts.push(`> 已截断：仅保留前 ${MAX_IMAGES} 张图。`, "");
-    if (videoErrors.length || videoMissing) {
-      const count = videoErrors.length + videoMissing;
+    const videoFailed = videoEnabled ? videoErrors.length + videoMissing : 0;
+    if (videoFailed) {
+      const count = videoFailed;
       const reasons = [...new Set(videoErrors.map((item) => item.error).concat(videoMissing ? ["未取到视频直链"] : []))];
       parts.push(`> 有 ${count} 个视频未能保存（${reasons.join("；")}），正文中已略去对应引用。`, "");
     }
@@ -389,6 +428,7 @@
       dir: dir.replace(/\/$/, ""),
       mediaCount: media.length,
       videoCount: videos.length,
+      videoFailed,
       videoSources: videos.map((item) => item.url),
       chars: markdown.length,
     };
@@ -407,21 +447,74 @@
         if (onProgress) onProgress(done, sources.length);
         continue;
       }
+      const controller = new AbortController();
+      let timer = null;
+      const bumpIdle = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => controller.abort(), 30000);
+      };
       try {
-        const response = await fetch(src, { credentials: "omit", headers: { Range: "bytes=0-" } });
+        bumpIdle();
+        const response = await fetch(src, { credentials: "omit", headers: { Range: "bytes=0-" }, signal: controller.signal });
         if (response.status !== 200 && response.status !== 206) throw new Error("HTTP " + response.status);
         const type = String(response.headers.get("content-type") || "");
         if (type && !/^(?:video\/|application\/octet-stream)/i.test(type)) throw new Error("不是视频：" + type);
-        const blob = await response.blob();
+        const MAX_VIDEO_BYTES = 1024 * 1024 * 1024;
+        const declared = Number(response.headers.get("content-length") || 0);
+        if (declared > MAX_VIDEO_BYTES) throw new Error("视频过大");
+        /* 按读取进度重置 30s 空闲超时：大视频持续传输不应被总时长误杀，
+         * 但连接卡死 30s 会立刻中止，避免按钮永久 busy。 */
+        const reader = response.body && response.body.getReader ? response.body.getReader() : null;
+        let blob;
+        if (reader) {
+          const chunks = [];
+          let size = 0;
+          try {
+            while (true) {
+              bumpIdle();
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value && value.byteLength) {
+                size += value.byteLength;
+                if (size > MAX_VIDEO_BYTES) {
+                  controller.abort();
+                  throw new Error("视频过大");
+                }
+                chunks.push(value);
+              }
+            }
+          } finally {
+            try { reader.releaseLock(); } catch { /* 忽略 */ }
+          }
+          blob = new Blob(chunks, { type: type || "video/mp4" });
+        } else {
+          bumpIdle();
+          blob = await response.blob();
+        }
         if (!blob.size) throw new Error("视频内容为空");
         out[src] = { blobUrl: URL.createObjectURL(blob), size: blob.size };
       } catch (error) {
-        out[src] = { error: String((error && error.message) || error) };
+        out[src] = { error: error && error.name === "AbortError" ? "超时 30s" : String((error && error.message) || error) };
+      } finally {
+        clearTimeout(timer);
       }
       done++;
       if (onProgress) onProgress(done, sources.length);
     }
     return out;
+  }
+
+  function releaseVideoBlobs(blobs) {
+    if (!blobs) return;
+    /* 下载在后台异步收尾，自选目录可能还要先等前面的图片超时，无法从内容脚本精确知道
+     * blob 何时被消费完；保守延迟 30 分钟并在页面卸载时释放，避免过早 revoke 导致视频写不进盘。 */
+    const revokeAll = () => {
+      for (const item of Object.values(blobs)) {
+        if (item && item.blobUrl) URL.revokeObjectURL(item.blobUrl);
+      }
+    };
+    setTimeout(revokeAll, 1800000);
+    window.addEventListener("pagehide", revokeAll, { once: true });
   }
 
   /* ---------------- UI ---------------- */
@@ -462,13 +555,18 @@
     const body = document.querySelector("#js_content");
     if (!body) return 0;
     const seen = new Set();
-    for (const video of body.querySelectorAll("video")) seen.add(video);
+    for (const video of body.querySelectorAll("video")) {
+      if (!video.closest(VIDEO_NOISE)) seen.add(video);
+    }
     for (const box of body.querySelectorAll(VIDEO_BOX)) {
+      if (box.closest(VIDEO_NOISE)) continue;
       if (box.parentElement && box.parentElement.closest(VIDEO_BOX)) continue;
       const video = box.querySelector("video");
       seen.add(video || box);
     }
     for (const frame of body.querySelectorAll("iframe")) {
+      if (frame.closest(VIDEO_NOISE)) continue;
+      if (frame.closest(VIDEO_BOX)) continue;
       if (VIDEO_PLAYER_IFRAME.test(frame.getAttribute("src") || "")) seen.add(frame);
     }
     return seen.size;
@@ -590,11 +688,12 @@
         if (prefs.video && result.videoSources.length) {
           const total = result.videoSources.length;
           status.textContent = `正在缓存视频 0/${total}…`;
-          const blobs = await cacheVideos(result.videoSources, (done) => {
-            if (button.dataset.busy) status.textContent = `正在缓存视频 ${done}/${total}…`;
-          });
-          result = build(options, blobs);
-        }
+        const blobs = await cacheVideos(result.videoSources, (done) => {
+          if (button.dataset.busy) status.textContent = `正在缓存视频 ${done}/${total}…`;
+        });
+        result = build(options, blobs);
+        releaseVideoBlobs(blobs);
+      }
         const wrote = await chrome.runtime.sendMessage({ type: "downloadFiles", data: { files: result.files } });
         /* 单条落盘失败不会抛错（响应里没有 error 字段），只能从返回值里读。
          * md 已在同一条消息里，失败时正文写不回去，只能在这里说实话；
@@ -605,7 +704,7 @@
         if (result.videoCount) what.push(`${result.videoCount} 个视频`);
         what.push(`${result.chars} 字正文`);
         status.textContent = `已提交 ${what.join(" + ")} → ${result.dir}` +
-          (failedCount ? `（${failedCount} 个失败）` : "");
+          (failedCount || result.videoFailed ? `（${failedCount + (result.videoFailed || 0)} 个失败）` : "");
       } catch (error) {
         status.textContent = "保存失败：" + (error?.message || error);
       } finally {

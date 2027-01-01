@@ -1,50 +1,91 @@
-:root { color-scheme: light; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; color: #342924; background: #fcf8f2; }
+:root {
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  /* 语义色 token：正文与次要文字均满足 WCAG AA 4.5:1（暖陶红品牌不变） */
+  --bg: #fcf8f2;
+  --surface: #fffdf9;
+  --ink: #342924;
+  --muted: #6f5d53;
+  --code: #7a6457;
+  --accent: #ad3b2e;
+  --accent-btn: #c54b3d;
+  --accent-btn-hover: #b34034;
+  --border: #edddd0;
+  --danger: #b0241c;
+  --focus: #ad3b2e;
+  color: var(--ink);
+  background: var(--bg);
+}
 * { box-sizing: border-box; }
-body { margin: 0; width: 400px; min-width: 360px; }
+body { margin: 0; width: min(400px, 100vw); min-width: 0; }
 main { padding: 24px 24px 18px; }
 header { display: flex; align-items: center; gap: 14px; }
 header img { flex-shrink: 0; }
-.eyebrow { font-size: 11px; letter-spacing: 2px; color: #8c7a70; margin: 0 0 7px; }
+.eyebrow { font-size: 11px; letter-spacing: 2px; color: var(--muted); margin: 0 0 7px; }
 h1 { display: flex; align-items: center; gap: 10px; font-size: 24px; line-height: 1.2; margin: 0; letter-spacing: 1px; }
-#version { color: #927c70; font-size: 11px; font-weight: 400; letter-spacing: 0; }
+#version { color: var(--muted); font-size: 11px; font-weight: 400; letter-spacing: 0; }
 h2 { font-size: 22px; line-height: 1.5; letter-spacing: -0.4px; margin: 20px 0 8px; font-weight: 750; }
-.intro { color: #806e64; font-size: 12px; line-height: 1.8; margin: 0 0 14px; }
-section { padding: 13px 15px; border: 1px solid #edddd0; border-radius: 14px; background: #fffdf9; }
+.intro { color: var(--muted); font-size: 12px; line-height: 1.8; margin: 0 0 14px; }
+section { padding: 13px 15px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
 section + section { margin-top: 10px; }
+h2.section-label { font-size: 11px; font-weight: 700; letter-spacing: 1.4px; margin: 0 0 10px; color: var(--accent); }
 .sites { padding-top: 2px; margin-bottom: 0; }
 .sites li:last-child { padding-bottom: 0; }
-.section-label { font-size: 10px; letter-spacing: 1.6px; margin: 0 0 10px; color: #c54b3d; }
 pre { font-family: "Cascadia Code", Consolas, "Microsoft YaHei", monospace; font-size: 11px; line-height: 1.8; margin: 0; white-space: pre-wrap; }
 ul { list-style: none; padding: 4px 0 0; margin: 4px 0 8px; }
 li { display: flex; align-items: baseline; gap: 10px; padding: 5px 0; font-size: 12px; }
 li strong { width: 92px; flex-shrink: 0; font-weight: 600; }
-li span { color: #806e64; }
+li span { color: var(--muted); }
 
 /* 站点表：第一行「中文名 … 域名」，第二行描述。
  * 浏览器扩展页里显示的是 *://*.域名/*，这里把中文名和域名放在同一行，
- * 用户能把两边对上；域名压到 10px 灰色，不跟描述抢视线。 */
+ * 用户能把两边对上；域名压到 11px 灰色，不跟描述抢视线。 */
 .sites li {
   display: grid; grid-template-columns: 1fr auto; align-items: baseline;
   column-gap: 10px; row-gap: 1px; padding: 4px 0;
 }
 .sites li strong { width: auto; }
-.sites li span { grid-column: 1 / -1; }
+.sites li span { grid-column: 1 / -1; font-size: 12px; }
 .sites li code {
-  font-family: "Cascadia Code", Consolas, monospace; font-size: 10px;
-  color: #b09a8c; letter-spacing: -0.2px;
+  font-family: "Cascadia Code", Consolas, monospace; font-size: 11px;
+  color: var(--code); letter-spacing: -0.2px;
 }
-.hint { font-size: 11px; line-height: 1.7; color: #947e70; margin: 0 0 12px; }
+.hint { font-size: 12px; line-height: 1.7; color: var(--muted); margin: 0 0 12px; }
 /* 下载目录设置 */
 .save-dir .dir-path { margin: 0 0 6px; font-size: 12px; font-weight: 700; line-height: 1.6; word-break: break-all; }
-.save-dir .dir-note { margin: 0 0 10px; font-size: 11px; line-height: 1.6; color: #806e64; }
+.save-dir .dir-note { margin: 0 0 10px; font-size: 12px; line-height: 1.6; color: var(--muted); }
 .dir-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.dir-btn { font: inherit; font-size: 11px; font-weight: 600; color: #5a463b; background: #fff7ee; border: 1px solid #e2cbb8; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.dir-btn { font: inherit; font-size: 12px; font-weight: 600; color: #5a463b; background: #fff7ee; border: 1px solid #e2cbb8; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
 .dir-btn:hover { background: #fff1e2; }
-.dir-btn.primary { color: #fff; background: #c54b3d; border-color: #c54b3d; }
-.dir-btn.primary:hover { background: #b34034; }
+.dir-btn.primary { color: #fff; background: var(--accent-btn); border-color: var(--accent-btn); }
+.dir-btn.primary:hover { background: var(--accent-btn-hover); }
 .dir-btn:disabled { opacity: .55; cursor: default; }
-.dir-status { margin: 8px 0 0; font-size: 11px; line-height: 1.6; color: #8c7a70; }
+.dir-btn:disabled:hover { background: #fff7ee; }
+.dir-btn.primary:disabled:hover { background: var(--accent-btn); }
+.dir-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.dir-status { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
 .dir-status:empty { display: none; }
-.dir-status.is-error { color: #b0241c; }
-footer { border-top: 1px solid #eadfd5; padding-top: 12px; display: flex; align-items: center; gap: 8px; color: #927c70; font-size: 10px; }
+.dir-status.is-error { color: var(--danger); font-weight: 600; }
+.dir-status.is-error::before { content: "错误："; }
+footer { border-top: 1px solid var(--border); padding-top: 12px; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
 .dot { color: #ef493d; }
+
+/* 选项页（open_in_tab: true）在宽屏下不再把内容锁死在左侧 400px：
+ * 目录设置与站点表并排，整页可读性与空间利用率都更好。 */
+@media (min-width: 760px) {
+  body { width: 100%; max-width: 1120px; margin: 0 auto; }
+  main {
+    display: grid; grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.4fr);
+    gap: 14px 20px; align-items: start; padding: 32px 36px 24px;
+  }
+  header, h2:not(.section-label), .intro,
+  section[aria-label="下载目录结构"], main > ul:not(.sites), .hint, footer {
+    grid-column: 1 / -1;
+  }
+  section + section { margin-top: 0; }
+  .sites { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 18px; }
+  main > ul:not(.sites) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}

@@ -15,8 +15,8 @@
  * 会变成白底白字（看起来像「按钮消失了」），描边按钮丢边框。 */
 .xhx-download,
 .xhx-download-more {
-  --xhx-red: #ef493d;
-  --xhx-red-down: #d6382d;
+  --xhx-red: #d6382d;
+  --xhx-red-down: #b34034;
   --xhx-red-tint: #fff4f2;
   --xhx-ink: #1f2328;
   --xhx-ink-sub: #6b7280;
@@ -73,6 +73,16 @@
   font-weight: 600;
   line-height: 1;
   color: var(--xhx-red);
+}
+/* 胶囊外壳带 .xhx-download-btn，hover 时会被通用规则染成红底；
+ * 这里用更高特异性保持浅色底 + 深红字，避免文字与底色同色消失。 */
+.note-container .xhx-download-container:hover,
+.note-container .xhx-download-container:focus-within {
+  background: var(--xhx-red-tint);
+}
+.note-container .xhx-download-container:hover .xhx-brand-text,
+.note-container .xhx-download-container:focus-within .xhx-brand-text {
+  color: var(--xhx-red-down);
 }
 
 /* ------------------------------------------------------- 按钮（通用底子） */
@@ -260,7 +270,7 @@
 }
 
 .xhx-opt.is-on .res {
-  color: var(--xhx-red);
+  color: #c2352a;
   font-weight: 600;
 }
 
@@ -490,4 +500,19 @@
 
 .xhx-obj:nth-child(7) {
   animation-delay: 0.6s;
+}
+
+/* 尊重系统「减少动态效果」：加载动画停在静态，按钮过渡取消 */
+@media (prefers-reduced-motion: reduce) {
+  .xhx-download,
+  .xhx-download-more,
+  .xhx-opt,
+  .xhx-photo-seg button {
+    transition: none !important;
+  }
+  .xhx-obj {
+    animation: none !important;
+    opacity: 0.8;
+    transform: scaleY(0.5);
+  }
 }

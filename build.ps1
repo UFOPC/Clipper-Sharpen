@@ -38,6 +38,28 @@ $manifestPath = Join-Path $root 'manifest.json'
 function Fail($msg) { Write-Host "✗ $msg" -ForegroundColor Red; exit 1 }
 function Ok($msg) { Write-Host "✓ $msg" -ForegroundColor Green }
 function Step($msg) { Write-Host "`n— $msg" -ForegroundColor Cyan }
+# 把清单/HTML 里的相对引用规范化为仓库根相对路径，并校验不越出 $root。
+# Test-Path 会解析 ..，不规范化会让 ../foo 通过存在性检查、写穿 stage 目录并产生 Zip Slip。
+function Resolve-PublishPath($raw, $baseDir, $label) {
+    $value = [string]$raw
+    if ([string]::IsNullOrWhiteSpace($value)) { Fail "$label 引用了空路径" }
+    $value = $value.Replace([char]92, "/")
+    if ($value -match "^(?:https?:|//|data:|mailto:|#)") { return $null }
+    # chrome-extension:// 页面里以 / 开头的引用从扩展根解析，不相对 HTML 所在子目录
+    if ($value.StartsWith("/")) {
+        $base = $root
+        $value = $value.TrimStart("/")
+    } else {
+        $base = if ($baseDir) { [System.IO.Path]::GetFullPath((Join-Path $root $baseDir)) } else { $root }
+    }
+    $full = [System.IO.Path]::GetFullPath((Join-Path $base $value))
+    $prefix = $root.TrimEnd([char]92, [char]47) + [System.IO.Path]::DirectorySeparatorChar
+    if (-not $full.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Fail "$label 引用越出仓库根：$raw"
+    }
+    if (-not (Test-Path $full -PathType Leaf)) { Fail "$label 引用了不存在的文件：$raw" }
+    return $full.Substring($prefix.Length).Replace([char]92, "/")
+}
 
 # ═══════════════════════════════════════════════════════════════
 # 1. 读清单
@@ -94,12 +116,11 @@ if ($manifest.declarative_net_request) {
     foreach ($r in $manifest.declarative_net_request.rule_resources) { $refs.Add($r.path) }
 }
 
-$missing = @()
-foreach ($rel in ($refs | Sort-Object -Unique)) {
-    if (-not (Test-Path (Join-Path $root $rel) -PathType Leaf)) { $missing += $rel }
+$normalizedRefs = @()
+foreach ($ref in ($refs | Sort-Object -Unique)) {
+    $normalizedRefs += Resolve-PublishPath $ref "" "manifest.json"
 }
-if ($missing.Count) { Fail "清单引用了 $($missing.Count) 个不存在的文件：`n  $($missing -join "`n  ")" }
-Ok "清单引用的 $($refs | Sort-Object -Unique | Measure-Object | Select-Object -ExpandProperty Count) 个文件全部存在"
+Ok "清单引用的 $($normalizedRefs.Count) 个文件全部存在"
 
 # ═══════════════════════════════════════════════════════════════
 # 3. LICENSE / NOTICE 必须是文件
@@ -145,19 +166,30 @@ foreach ($f in $publishFiles) {
     if (-not (Test-Path (Join-Path $root $f) -PathType Leaf)) { Fail "缺少 $f" }
     $publish.Add($f)
 }
-foreach ($rel in ($refs | Sort-Object -Unique)) {
-    $publish.Add($rel.Replace('\', '/'))
-}
-# setting.html 里引用的本地脚本/样式（js/setting.js、js/setting.css 不在 manifest 里）
-$settingHtmlPath = Join-Path $root 'setting.html'
-$settingHtml = [System.IO.File]::ReadAllText($settingHtmlPath, [System.Text.Encoding]::UTF8)
-$localRefs = [regex]::Matches($settingHtml, '(?:src|href)\s*=\s*["'']([^"''#?]+)["'']') |
-    ForEach-Object { $_.Groups[1].Value } |
-    Where-Object { $_ -notmatch '^(?:https?:|//|data:|mailto:|#)' }
-foreach ($r in $localRefs) {
-    $rel = $r.TrimStart('.', '/')
-    if (-not (Test-Path (Join-Path $root $rel) -PathType Leaf)) { Fail "setting.html 引用了不存在的文件：$rel" }
+foreach ($rel in $normalizedRefs) {
     $publish.Add($rel)
+}
+# 工作队列：从所有纳入白名单的 HTML 页面提取本地脚本/样式，并继续扫描新发现的本地 HTML
+# （js/setting.js、js/setting.css 不在 manifest 里；web_accessible_resources 里也可能有 HTML）
+$htmlQueue = [System.Collections.Generic.Queue[string]]::new()
+$htmlSeen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+foreach ($rel in @($publish | Where-Object { $_ -match '\.html$' })) {
+    if ($htmlSeen.Add($rel)) { $htmlQueue.Enqueue($rel) }
+}
+while ($htmlQueue.Count) {
+    $htmlRel = $htmlQueue.Dequeue()
+    $html = [System.IO.File]::ReadAllText((Join-Path $root $htmlRel), [System.Text.Encoding]::UTF8)
+    # 去掉 HTML 注释，避免注释掉的旧引用把打包挡住
+    $html = [regex]::Replace($html, '(?s)<!--.*?-->', '')
+    $localRefs = [regex]::Matches($html, '(?<![\w:-])(?:src|href)\s*=\s*(["''])(.*?)\1') |
+        ForEach-Object { $_.Groups[2].Value.Split([char[]]@('?', '#'))[0].Trim() } |
+        Where-Object { $_ -and $_ -notmatch '^(?:https?:|//|data:|mailto:|#)' }
+    $htmlDir = Split-Path $htmlRel -Parent
+    foreach ($r in $localRefs) {
+        $resolved = Resolve-PublishPath $r $htmlDir $htmlRel
+        $publish.Add($resolved)
+        if ($resolved -match '\.html$' -and $htmlSeen.Add($resolved)) { $htmlQueue.Enqueue($resolved) }
+    }
 }
 $publish = @($publish | Sort-Object -Unique)
 $publishSet = [System.Collections.Generic.HashSet[string]]::new([string[]]$publish)

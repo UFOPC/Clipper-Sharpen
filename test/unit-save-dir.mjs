@@ -44,6 +44,8 @@ function buildApi(overrides = {}, fetchImpl) {
     pick("MAX_SAVED_MEDIA_BYTES"),
     pick("SAVED_MEDIA_TYPE"),
     extractFunction("isPrivateHost", source),
+    extractFunction("isPrivateIpv4", source),
+    extractFunction("decodeDataMedia", source),
     extractFunction("saveMediaUrlAllowed", source),
     extractFunction("customRelativeParts", source),
     extractFunction("writeFileToDir", source),
@@ -145,6 +147,11 @@ for (const url of [
   "http://169.254.169.254/latest/meta-data/",
   "http://100.64.0.1/a.jpg",
   "http://[::1]/a.jpg",
+  "http://[::ffff:127.0.0.1]/a.jpg",
+  "http://[::ffff:7f00:1]/a.jpg",
+  "http://[fd00::1]/a.jpg",
+  "http://[fe80::1]/a.jpg",
+  "http://[::ffff:a9fe:a9fe]/a.jpg",
   "file:///C:/Windows/win.ini",
   "ftp://sns-img.xhscdn.com/a.jpg",
   "https://user:pass@sns-img.xhscdn.com/a.jpg",
@@ -157,6 +164,30 @@ for (const url of [
   const { dir, state } = makeRoot();
   const res = await api.writeFileToDir(dir, { filename: "Clipper/标题/笔记.md", text: "# 标题\n" });
   check("文本写入成功", res.ok && state.files["笔记.md"][0].toString("utf8") === "# 标题\n" && state.closed === 1);
+}
+
+/* ②b data: 媒体本地解码写盘（fetchMedia / 少数派 / 豆瓣 / 微博 / 今日头条 / 值得买视频） */
+{
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const { dir, state } = makeRoot();
+  const res = await api.writeFileToDir(dir, {
+    filename: "Clipper/标题/images/a.png",
+    url: "data:image/png;base64," + png.toString("base64"),
+  });
+  check("data: 图片解码写盘成功", res.ok && Buffer.concat(state.files["a.png"]).equals(png) && state.closed === 1);
+}
+{
+  const { dir, state } = makeRoot();
+  await rejects("data:text/html 不能存成图片",
+    () => api.writeFileToDir(dir, { filename: "Clipper/标题/images/a.jpg", url: "data:text/html;base64,PGh0bWw+" }), "媒体类型不受支持");
+  check("非法 data: 类型后 abort", state.aborted === 1 && state.closed === 0);
+}
+{
+  const big = buildApi({ MAX_SAVED_MEDIA_BYTES: 4 });
+  const { dir, state } = makeRoot();
+  await rejects("data: 图片超过大小上限拒绝",
+    () => big.writeFileToDir(dir, { filename: "Clipper/标题/images/a.jpg", url: "data:image/jpeg;base64," + Buffer.from("12345").toString("base64") }), "媒体文件过大");
+  check("data: 超限后 abort", state.aborted === 1);
 }
 
 /* ③ 媒体成功：带凭据 + 信号；分块写入 */

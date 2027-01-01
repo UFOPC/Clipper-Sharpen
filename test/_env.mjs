@@ -44,6 +44,7 @@ function findPlaywright() {
 
 function findChromium() {
   if (process.env.PW_EXE) return process.env.PW_EXE;
+  if (process.env.CHROME_BIN) return process.env.CHROME_BIN;
   const caches = [
     process.env.PLAYWRIGHT_BROWSERS_PATH,
     path.join(HOME, "AppData/Local/ms-playwright"),

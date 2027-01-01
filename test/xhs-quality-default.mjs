@@ -139,7 +139,7 @@ async function open(stream, ready, kind, images) {
   ok(r.on === "1080×1920", `唯一那档点亮（${r.on}）`);
   ok(r.state === null, "单一档位也不写任何说明文案");
   ok(r.divider !== "none", "有档位时保留上方分隔线");
-  ok(!r.url, "单一档位不写 URL，交给后台");
+  ok(r.url === "https://cdn.test/1080.mp4", "单一档位也显式写 URL，与面板高亮完全一致");
   await p.close();
 }
 

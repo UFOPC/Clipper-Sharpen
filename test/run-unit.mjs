@@ -12,7 +12,19 @@ let failed = 0;
 
 for (const name of files) {
   const started = Date.now();
-  const run = spawnSync(process.execPath, [path.join(here, name)], { encoding: "utf8", env: process.env });
+  /* 固定 cwd 为仓库根：多数 unit-* 用 process.env.EXT_DIR || path.resolve(".") 找源码，
+   * 从别处调用本脚本时子进程若继承调用者 cwd 会全部 ENOENT。
+   * 相对路径形式的覆盖变量按「调用者 cwd」先解析成绝对路径，避免语义被 cwd 切换改写。 */
+  const childEnv = { ...process.env };
+  for (const key of ["EXT_DIR", "ABBS_SRC", "CLIP_SRC", "THEPAPER_SRC", "WECHAT_SRC"]) {
+    const raw = childEnv[key];
+    if (raw && !path.isAbsolute(raw)) childEnv[key] = path.resolve(raw);
+  }
+  const run = spawnSync(process.execPath, [path.join(here, name)], {
+    encoding: "utf8",
+    env: childEnv,
+    cwd: path.resolve(here, ".."),
+  });
   const ok = run.status === 0;
   if (!ok) failed++;
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}  ${Date.now() - started}ms`);

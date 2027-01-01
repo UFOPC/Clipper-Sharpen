@@ -85,7 +85,7 @@
 > 仓库根是**唯一源码**，`dist/` 只是 `build.ps1` 生成的产物镜像，不要在里面改代码。
 > 运行时没有构建步骤（无打包、无外部库）；`build.ps1` 只负责校验清单引用、`node --check`、
 > 重建 `dist/Clipper-Sharpen/` 并打出 `dist/Clipper-Sharpen-<版本>.zip`。
-> 发版：`powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.1`。
+> 发版：`powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Bump 0.8.2`。
 
 > 升级：替换目录里的文件后，回到扩展页点一下该扩展的刷新按钮。
 

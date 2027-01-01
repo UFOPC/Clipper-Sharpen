@@ -317,5 +317,82 @@ const VIDEO_URL = "https://mpvideo.qpic.cn/0bc3test.f10002.mp4?dis_k=abc123&dis_
   check("多段：计数 2 段，类型视频", result.videoCount === 2 && /^类型: 视频$/m.test(md));
 }
 
+/* ⑤ 视频型文章未起播：channelVideos 找到 <video> 但无直链时，仍计入 videoMissing 与失败注记 */
+{
+  const doc = makeDocument({},
+    h("div", { class: "rich_media_area_primary video_channel" },
+      h("h1", { id: "js_video_page_title" }, "未起播频道视频"),
+      h("div", { id: "js_mpvedio", class: "mpvideo_wrp" }, h("video", { class: "video_fill" })),
+      h("div", { id: "js_content" }, h("p", {}, "简介"))));
+  const build = makeBuild(doc);
+  const result = build({ media: true, video: true });
+  const md = result.files.find((f) => f.mime === "text/markdown").text;
+  check("频道未起播：不登记视频文件", result.files.filter((f) => f.url).length === 0 && result.videoCount === 0);
+  check("频道未起播：记 1 个未保存视频并注记", result.videoFailed === 1 && md.includes("> 有 1 个视频未能保存（未取到视频直链）"), md.slice(-220));
+  check("频道未起播：类型仍判为视频", /^类型: 视频$/m.test(md));
+}
+
+/* ⑥ MSE currentSrc 为 blob: 时，回退到 <video src> 上的 mpvideo 直链 */
+{
+  const video = h("video", { class: "video_fill", src: VIDEO_URL });
+  video.currentSrc = "blob:https://mp.weixin.qq.com/mse-session";
+  const doc = makeDocument({},
+    h("div", { class: "rich_media_area_primary video_channel" },
+      h("h1", { id: "js_video_page_title" }, "MSE 回退"),
+      h("div", { id: "js_mpvedio", class: "mpvideo_wrp" }, video),
+      h("div", { id: "js_content" }, h("p", {}, "简介"))));
+  const build = makeBuild(doc);
+  const result = build({ media: true, video: true });
+  check("MSE currentSrc 不短路：仍取到 mpvideo 直链", result.videoSources[0] === VIDEO_URL && result.videoCount === 1, JSON.stringify(result.videoSources));
+}
+
+/* ⑦ 同一直链重复出现只落一份视频文件，但保留两处引用 */
+{
+  const doc = makeDocument({},
+    h("h1", { id: "activity-name" }, "重复视频"),
+    h("div", { id: "js_name" }, "示例号"),
+    h("div", { id: "js_content" },
+      h("div", { class: "js_mpvedio" }, h("video", { src: VIDEO_URL })),
+      h("p", {}, "中间"),
+      h("div", { class: "js_mpvedio" }, h("video", { src: VIDEO_URL }))));
+  const build = makeBuild(doc);
+  const result = build({ media: true, video: true });
+  const md = result.files.find((f) => f.mime === "text/markdown").text;
+  check("重复视频：只落 1 个文件", result.files.filter((f) => f.url).length === 1 && result.videoCount === 1);
+  check("重复视频：正文两处引用同一编号", (md.match(/!\[视频 1\]\(\.\/media\//g) || []).length === 2, md.slice(-260));
+}
+
+/* ⑧ 跳过图片时 frontmatter 类型仍按笔记本身有图判断 */
+{
+  const doc = makeDocument({},
+    h("h1", { id: "activity-name" }, "跳过图片的类型"),
+    h("div", { id: "js_name" }, "示例号"),
+    h("div", { id: "js_content" },
+      h("img", { "data-src": "https://mmbiz.qpic.cn/a.png?wx_fmt=png" }),
+      h("div", { class: "js_mpvedio" }, h("video", { src: VIDEO_URL }))));
+  const build = makeBuild(doc);
+  const result = build({ media: false, video: true });
+  const md = result.files.find((f) => f.mime === "text/markdown").text;
+  check("跳过图片：不落图片文件", result.files.filter((f) => f.url).every((f) => /\/media\//.test(f.filename)));
+  check("跳过图片：类型仍是图文+视频", /^类型: 图文\+视频$/m.test(md), (md.match(/^类型: .*$/m) || [""])[0]);
+}
+
+/* ⑨ 重复 + 新视频混合：编号连续，不因重复项跳号 */
+{
+  const second = VIDEO_URL.replace("0bc3test", "0bc3other");
+  const doc = makeDocument({},
+    h("h1", { id: "activity-name" }, "重复与新视频"),
+    h("div", { id: "js_name" }, "示例号"),
+    h("div", { id: "js_content" },
+      h("div", { class: "js_mpvedio" }, h("video", { src: VIDEO_URL })),
+      h("div", { class: "js_mpvedio" }, h("video", { src: VIDEO_URL })),
+      h("div", { class: "js_mpvedio" }, h("video", { src: second }))));
+  const result = makeBuild(doc)({ media: true, video: true });
+  const md = result.files.find((f) => f.mime === "text/markdown").text;
+  const vids = result.files.filter((f) => f.url).map((f) => f.filename);
+  check("重复+新视频：编号连续 -01/-02", vids.length === 2 && /-01\.mp4$/.test(vids[0]) && /-02\.mp4$/.test(vids[1]), vids.join(" | "));
+  check("重复+新视频：引用为 1/1/2", (md.match(/!\[视频 1\]\(/g) || []).length === 2 && md.includes("![视频 2]("));
+}
+
 console.log(bad ? `\n✗ ${bad} 项失败` : "\n✓ 公众号视频剪藏用例全部通过");
 process.exit(bad ? 1 : 0);

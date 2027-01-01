@@ -205,11 +205,9 @@ function customRelativeParts(filename) {
 }
 
 async function getSaveDirHandle() {
-  try {
-    return (await useStore("readonly", (store) => store.get(SAVE_DIR_KEY))) || null;
-  } catch {
-    return null;
-  }
+  /* 读取失败不能吞成 null：那会让 downloadList 把「存储坏了」误判成「用户没选目录」，
+   * 静默把文件写进默认下载目录。让异常冒泡到 onMessage 的 catch，由调用方报保存失败。 */
+  return (await useStore("readonly", (store) => store.get(SAVE_DIR_KEY))) || null;
 }
 
 async function saveDirWritable(handle) {
@@ -232,20 +230,83 @@ const MAX_SAVED_MEDIA_BYTES = 1024 * 1024 * 1024;
  * 明确拒绝 text/*、application/json 等——返回 200 的「请验证」网页不能被存成 .jpg。 */
 const SAVED_MEDIA_TYPE = /^(?:(?:image|video|audio)\/|application\/(?:octet-stream|mp4|mpeg|x-mpegurl|vnd\.apple\.mpegurl))/i;
 
-function isPrivateHost(hostname) {
-  const host = String(hostname || "").replace(/^\[|\]$/g, "").toLowerCase();
-  if (!host) return true;
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
-      host === "::1" || host === "0:0:0:0:0:0:0:1" || host === "::") return true;
-  const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (!octets) return false;
-  const a = Number(octets[1]);
-  const b = Number(octets[2]);
+function isPrivateIpv4(a, b, c, d) {
   return a === 0 || a === 10 || a === 127 ||
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168);
+}
+
+function isPrivateHost(hostname) {
+  const host = String(hostname || "").replace(/^\[|\]$/g, "").toLowerCase();
+  if (!host) return true;
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true;
+  const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (octets) return isPrivateIpv4(+octets[1], +octets[2], +octets[3], +octets[4]);
+  if (!host.includes(":")) return false;
+  /* IPv6 字面量：展开 :: 成 8 组 16 位整数，再判 ULA / 链路本地 / IPv4 映射。
+   * WHATWG URL 会把 [::ffff:127.0.0.1] 规范成 [::ffff:7f00:1]，必须按展开后的组解析。 */
+  const halves = host.split("::");
+  if (halves.length > 2) return true; /* 畸形地址按不可信处理 */
+  const parse = (part) => (part ? part.split(":").map((h) => Number.parseInt(h, 16)) : []);
+  const left = parse(halves[0]);
+  const right = halves.length === 2 ? parse(halves[1]) : [];
+  const missing = halves.length === 2 ? 8 - left.length - right.length : 0;
+  if (missing < 0 || (halves.length === 1 && left.length !== 8)) return true;
+  const groups = [...left, ...Array(missing).fill(0), ...right];
+  if (groups.length !== 8 || groups.some((g) => !Number.isInteger(g) || g < 0 || g > 0xffff)) return true;
+  if (groups.every((g) => g === 0) || (groups.slice(0, 7).every((g) => g === 0) && groups[7] === 1)) return true;
+  /* fc00::/7（ULA）、fe80::/10（链路本地）、fec0::/10（已废弃的站点本地） */
+  if ((groups[0] & 0xfe00) === 0xfc00 || (groups[0] & 0xffc0) === 0xfe80 || (groups[0] & 0xffc0) === 0xfec0) return true;
+  /* IPv4 映射 ::ffff:a.b.c.d（含 ::ffff:7f00:1 形式） */
+  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+    return isPrivateIpv4(groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff);
+  }
+  /* IPv4 兼容 ::a.b.c.d（旧格式，前 96 位全零） */
+  if (groups.slice(0, 6).every((g) => g === 0)) {
+    return isPrivateIpv4(groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff);
+  }
+  return false;
+}
+
+/* 内容脚本/后台代取的图片与视频常以 data: URL 下发（fetchMedia、少数派、豆瓣、微博、
+ * 什么值得买视频等），默认目录交给 chrome.downloads 能写，自选目录必须本地解码后写字节，
+ * 不能走 http(s) 的 saveMediaUrlAllowed 门槛——否则这些站点在自选目录下一张图都存不下来。
+ * 同样过 MIME 与 1 GiB 上限，base64 先按长度预检避免 atob 撑爆内存。 */
+function decodeDataMedia(raw) {
+  const match = /^data:([^,]*),([\s\S]*)$/i.exec(String(raw || ""));
+  if (!match) throw new Error("不支持的媒体地址");
+  const meta = String(match[1] || "").trim().toLowerCase();
+  const type = meta.split(";")[0].trim() || "application/octet-stream";
+  const isBase64 = /(?:^|;)\s*base64\s*$/i.test(meta);
+  const payload = match[2] || "";
+  if (isBase64) {
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(payload) || payload.length % 4 !== 0) throw new Error("data: 媒体编码无效");
+    if (Math.floor(payload.length * 3 / 4) > MAX_SAVED_MEDIA_BYTES) throw new Error("媒体文件过大");
+    const binary = atob(payload);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return { type, bytes };
+  }
+  if (payload.length > MAX_SAVED_MEDIA_BYTES * 3) throw new Error("媒体文件过大");
+  /* 逐字节处理 percent-escape：%XX 直接还原成原始字节，不做 decodeURIComponent 的 UTF-8 解码，
+   * 这样二进制字节与 UTF-8 文本（如 charset=utf-8 的 SVG）都能原样落盘；非法 % 按字面字节处理。 */
+  const out = [];
+  const encoder = new TextEncoder();
+  for (let i = 0; i < payload.length; i++) {
+    const ch = payload[i];
+    if (ch === "%" && /^[0-9a-f]{2}$/i.test(payload.slice(i + 1, i + 3))) {
+      out.push(Number.parseInt(payload.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else if (ch.charCodeAt(0) < 0x80) {
+      out.push(ch.charCodeAt(0));
+    } else {
+      out.push(...encoder.encode(ch));
+    }
+    if (out.length > MAX_SAVED_MEDIA_BYTES) throw new Error("媒体文件过大");
+  }
+  return { type, bytes: Uint8Array.from(out) };
 }
 
 function saveMediaUrlAllowed(raw) {
@@ -260,10 +321,10 @@ function saveMediaUrlAllowed(raw) {
   return !isPrivateHost(url.hostname);
 }
 
-/* 写入自选目录。文本（md / comments.json）直接写字符串；媒体先 fetch 再流式写盘，
- * 不把整段视频塞进内存。taskId 用于取消：每读一块前问一次，已取消就中止并回报。
- * 媒体响应要过四道关：地址白名单（协议/凭据/内网与重定向终点）、MIME、大小上限、
- * 空闲超时（读一块重置 30s，卡死的连接不会把 SW 永远吊在写盘上）。
+/* 写入自选目录。文本（md / comments.json）直接写字符串；data: 媒体解码后写字节；
+ * 远端媒体先 fetch 再流式写盘，不把整段视频塞进内存。taskId 用于取消：每读一块前问一次，
+ * 已取消就中止并回报。远端响应要过四道关：地址白名单（协议/凭据/内网与重定向终点）、
+ * MIME、大小上限、空闲超时（读一块重置 30s，卡死的连接不会把 SW 永远吊在写盘上）。
  * 任何一步失败都 abort 这个临时写入句柄，不留半截文件冒充成功。 */
 async function writeFileToDir(handle, file, shouldCancel) {
   const filename = String(file.filename || "");
@@ -281,6 +342,18 @@ async function writeFileToDir(handle, file, shouldCancel) {
     } else {
       const url = String(file.url || "");
       if (!url) throw new Error("没有可下载的地址");
+      if (/^data:/i.test(url)) {
+        const data = decodeDataMedia(url);
+        if (data.type && !SAVED_MEDIA_TYPE.test(data.type)) throw new Error("媒体类型不受支持：" + data.type);
+        if (!data.bytes.byteLength) throw new Error("媒体内容为空");
+        if (shouldCancel && shouldCancel()) {
+          const cancelled = new Error("cancelled");
+          cancelled.cancelled = true;
+          throw cancelled;
+        }
+        await writable.write(data.bytes);
+        bytes = data.bytes.byteLength;
+      } else {
       /* 公众号视频只能先在页面上下文取成 Blob（mpvideo 直链在后台/下载器里是 403），
        * 默认目录把 blob: 交给 chrome.downloads，自选目录由这里 fetch 同一个 blob:；
        * blob: 只对显式登记的 pageBlob 放行，不放开任意本地协议。 */
@@ -337,6 +410,7 @@ async function writeFileToDir(handle, file, shouldCancel) {
         throw error;
       } finally {
         clearTimeout(idleTimer);
+      }
       }
     }
     await writable.close();
@@ -948,7 +1022,8 @@ async function saveData(tab, downloadId, options) {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
-    switch (message.type) {
+    try {
+      switch (message.type) {
       case "cancel": {
         /* content/index.js 发 cancel 时不带 downloadId，必须保留「全部任务取消」的语义；
          * 带 id 时只取消那一条，两个标签页互不牵连。 */
@@ -999,9 +1074,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         /* 空批次直接回成功：调用方按批下发，一页图里失败的图已经进了 failedWrite，
          * 不会再发空批。真收到空批时不该谎报失败（与 downloadList 的空清单判定区分开）。 */
         if (!files.length) return { done: 0, failed: [], cancelled: false };
-        if (!taskId) return downloadList(files);
+        if (!taskId) return await downloadList(files);
         startTask(taskId);
-        return downloadList(files, taskId);
+        return await downloadList(files, taskId);
       }
       case "taskEnd": {
         /* deliver 结束（正常、取消、异常都一样）时注销任务。
@@ -1016,7 +1091,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (data.md && data.mdFilename) {
           files.push({ filename: data.mdFilename, text: data.md, mime: "text/markdown" });
         }
-        return downloadList(files);
+        return await downloadList(files);
       }
       case "open-settings": {
         /* 自选下载目录权限失效时由内容脚本触发：直接打开设置页让用户重新选文件夹。 */
@@ -1097,8 +1172,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return undefined;
       default:
         return false;
+      }
+    } catch (error) {
+      const text = String((error && error.message) || error);
+      /* 下载类消息既有调用方读 res.failed、也有调用方读 res.error：
+       * 用本次请求里真实的文件名填 failed，同时保留 error 字段，
+       * 避免出现 filename:"" 时按文件名反查匹配不上而误报「已保存」。 */
+      if (message && /^(?:download|downloadFiles|downloadUrl)$/.test(message.type)) {
+        let files = [];
+        if (message.type === "downloadFiles") files = (message.data && message.data.files) || [];
+        else if (message.type === "downloadUrl") {
+          const data = message.data || {};
+          files = [{ filename: data.filename }];
+          if (data.mdFilename) files.push({ filename: data.mdFilename });
+        }
+        else {
+          const stored = await getFiles(message.downloadId + ":rn").catch(() => null);
+          files = (stored && stored.files) || [];
+        }
+        return {
+          done: 0,
+          failed: files.map((file) => ({ filename: String((file && file.filename) || ""), error: text })),
+          cancelled: false,
+          error: text,
+        };
+      }
+      return { error: text };
     }
-  })().then(sendResponse, (error) => sendResponse({ error: String(error && error.message || error) }));
+  })().then(sendResponse, (error) => sendResponse({ error: String((error && error.message) || error) }));
   return true;
 });
 

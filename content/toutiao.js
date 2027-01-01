@@ -57,6 +57,12 @@
 
   function parseTime(text) {
     const raw = squash(text);
+    /* ISO 8601（含 T 与 Z / ±HH:MM 偏移）交给 Date.parse，不能按本地时区重建，
+     * 否则 UTC 或 +08:00 的绝对时间在不同时区的用户那里会被整体平移。 */
+    if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) {
+      const iso = Date.parse(raw);
+      return Number.isFinite(iso) ? iso : 0;
+    }
     const full = /(\d{4})-(\d{1,2})-(\d{1,2})(?:[\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(raw);
     if (full) {
       return new Date(+full[1], +full[2] - 1, +full[3], full[4] ? +full[4] : 0, full[5] ? +full[5] : 0, full[6] ? +full[6] : 0).getTime();
