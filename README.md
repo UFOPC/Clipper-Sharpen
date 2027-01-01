@@ -5,9 +5,7 @@
 > 蜂鸟摄影帖、色影无忌主站文章、ABBS 建筑帖、ArchDaily / 谷德建筑案例，
 > 连同图片、视频、评论，存成一份带 YAML frontmatter 的 Markdown + 分类媒体目录。
 
-[](./LICENSE)
-
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
 
 **中文** · [English](./README.en.md)
 
@@ -32,7 +30,7 @@
 
 ![options-tab1](assets/2027/01/20270102-054602-options-tab1.png)
 
-设置页（选项页宽屏视图）中的站点表，顺序与 `manifest.content_scripts.matches` 逐条对应。\*
+设置页（选项页宽屏视图）中的站点表，顺序与 `manifest.content_scripts.matches` 逐条对应。
 
 | 站点 | 域名 | 内容 | 备注 |
 | --- | --- | --- | --- |
@@ -138,11 +136,11 @@
 
 ### 两条不变式
 
-1. **正文引用数 ==\\\`images/\\\` + \\\`media/\\\` 中的正文媒体数== 面板计数。** 三者不等就是 bug。
+1. **正文引用数 == `images/` + `media/` 中的正文媒体数 == 面板计数。** 三者不等就是 bug。
   `comments/` 中的评论图不计入这条等式；它们在对应评论文字后另有自己的引用。每段被引用的视频只产生一个主文件，不把其他清晰度或原片副本混入计数。
 2. **md 里的相对路径必须是合法 URI。** 标题中的空白与括号在命名时移除；作者名等其余片段仍可能含空格或括号，
-  而 CommonMark 的链接目标会被这些字符截断或拆坏。因此写入 `images/`、`media/`、`comments/` 的引用仍统一经过 URI 转义。
-  （不能用 `encodeURIComponent`：它对 `( ) ' ! *` 一个都不转，括号留在路径里照样把链接拆坏。）
+   而 CommonMark 的链接目标会被这些字符截断或拆坏。因此写入 `images/`、`media/`、`comments/` 的引用仍统一经过 URI 转义。
+   （不能用 `encodeURIComponent`：它对 `( ) ' ! *` 一个都不转，括号留在路径里照样把链接拆坏。）
 
 ## 各站点的坑（实测记录）
 
@@ -183,7 +181,7 @@ Discuz! X3 的帖子页结构在各站之间高度一致，所以四个 Discuz �
 1. `content/discuz.js` 顶部的 `SITES` 里加一条 —— 域名正则、`source` 名、`parse()`（URL → tid/page/authorid）、
   `pageUrl()`（翻页地址）。**不需要写新的 content script。**
 2. `manifest.json` 里 `content_scripts.matches` 与 `web_accessible_resources.matches` 各加该域名 ——
-  后者\*\*只能写 `*://<域名>/*`\*\*（origin 级），别把前者的 `/status/*` 这类路径顺手抄过去，
+   后者**只能写 `*://<域名>/*`**（origin 级），别把前者的 `/status/*` 这类路径顺手抄过去，
   否则整个扩展加载失败（见上文「加站时两个 matches 不是一回事」）。
 
 改完用两个脚本验：
@@ -350,7 +348,7 @@ node test/e2e-toutiao-snapshot.mjs # 用自己保存的头条快照跑完整剪�
 
 共享胶囊（clip-common）的定位回归：`node test/clip-place.mjs`（合成页含隐藏 h1 + 吸顶页头 + 右侧交互元素，验证胶囊只认可见锚点、与网页按钮相撞时在竖直方向让到最近的空位）。
 Playwright 与 Chromium 的路径由 `test/_env.mjs` 统一探测，测试代码里不再写死用户名目录：
-Playwright 依次取 `PW`（入口文件）→ `PW_ROOT`（node\_modules 目录）→ 本机 WorkBuddy 自带副本 →
+Playwright 依次取 `PW`（入口文件）→ `PW_ROOT`（node_modules 目录）→ 本机 WorkBuddy 自带副本 →
 `node_modules/playwright`；Chromium 依次取 `PW_EXE` → 本机 ms-playwright 缓存里最新的 `chromium-*` →
 交给 Playwright 自己解析。换机 / 团队协作只需 `npm i playwright && npx playwright install chromium`
 （或显式 `PW=… PW_EXE=…`），不用改任何用例。
