@@ -5,7 +5,9 @@
 > 蜂鸟摄影帖、色影无忌主站文章、ABBS 建筑帖、ArchDaily / 谷德建筑案例，
 > 连同图片、视频、评论，存成一份带 YAML frontmatter 的 Markdown + 分类媒体目录。
 
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
+[](./LICENSE)
+
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 
 **中文** · [English](./README.en.md)
 
@@ -18,8 +20,8 @@
 
 这个扩展只做一件事：**在页面上点一下，得到一个能直接放进笔记库的目录**。
 
-| | |
-|---|---|
+|  |  |
+| --- | --- |
 | 正文 | 保留标题层级、段落、引用、列表；站点自己的装饰性元素（分享栏、推荐位、编辑入口）剔除 |
 | 图片 | 按正文出现顺序落盘，扩展名按**真实 MIME** 推，不按 URL 后缀猜 |
 | 视频 | 小红书视频按档位（清晰度）选择；什么值得买的站内视频解密防盗链后落盘 |
@@ -28,8 +30,12 @@
 
 ## 支持的站点
 
+![options-tab1](assets/2027/01/20270102-054602-options-tab1.png)
+
+设置页（选项页宽屏视图）中的站点表，顺序与 `manifest.content_scripts.matches` 逐条对应。\*
+
 | 站点 | 域名 | 内容 | 备注 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 小红书 | `xiaohongshu.com` | 图文笔记、视频笔记（选清晰度）、实况图、原视频、评论 | 支持「正文」「正文+回复」「图片下载/跳过」；视频贴的封面可单独下载/跳过 |
 | Chiphell | `chiphell.com` | 论坛帖子正文与全部图片 | 支持「只看楼主」（`authorid`）与跨页翻页 |
 | 远景论坛 | `bbs.pcbeta.com` | 论坛帖子正文与全部图片 | 与 Chiphell 共用一套 Discuz 引擎，零新增 JS |
@@ -92,7 +98,7 @@
 ## 用法
 
 | 动作 | 结果 |
-|---|---|
+| --- | --- |
 | 悬停胶囊 | 展开参数面板 |
 | 点胶囊 | 按当前参数直接保存（图文贴＝正文 + 图片；视频贴＝正文 + 所选清晰度） |
 | 面板「正文」 | 只存正文与媒体，不带评论 |
@@ -109,20 +115,11 @@
 
 ## 产物形态
 
-```
-Clipper/
-└── S101峡谷两日游/
-    ├── 2026.08.03_S101峡谷两日游_张三.md
-    ├── 2026.08.03_S101峡谷两日游-comments.json
-    ├── images/
-    │   ├── 2026.08.03_S101峡谷两日游-01.png
-    │   └── 2026.08.03_S101峡谷两日游-02.jpg
-    ├── media/
-    │   └── 2026.08.03_S101峡谷两日游-01.mp4
-    └── comments/
-        ├── 2026.08.03_S101峡谷两日游-01-c1.png
-        └── 2026.08.03_S101峡谷两日游-01-c2.png
-```
+
+![options-tab2](assets/2027/01/20270102-054708-options-tab2.png)
+
+
+*一篇笔记一个文件夹；Markdown 用相对路径引用 `images/`、`media/`、`comments/`，自定义目录模式下直接写入 `<所选文件夹>/<标题>/`。*
 
 所有站点共用这套结构，全部落在浏览器默认下载目录下的 `Clipper/` 里，不和 Edge / Chrome 自带下载混放。`comments/` 示例中的 `01` 是所属一级评论序号，二级评论沿用所属一级评论的序号；`cN` 是整篇内容内全局递增的评论图序号，不按单条评论重置。
 
@@ -141,11 +138,11 @@ Clipper/
 
 ### 两条不变式
 
-1. **正文引用数 == `images/` + `media/` 中的正文媒体数 == 面板计数。** 三者不等就是 bug。
-   `comments/` 中的评论图不计入这条等式；它们在对应评论文字后另有自己的引用。每段被引用的视频只产生一个主文件，不把其他清晰度或原片副本混入计数。
+1. **正文引用数 ==\\\`images/\\\` + \\\`media/\\\` 中的正文媒体数== 面板计数。** 三者不等就是 bug。
+  `comments/` 中的评论图不计入这条等式；它们在对应评论文字后另有自己的引用。每段被引用的视频只产生一个主文件，不把其他清晰度或原片副本混入计数。
 2. **md 里的相对路径必须是合法 URI。** 标题中的空白与括号在命名时移除；作者名等其余片段仍可能含空格或括号，
-   而 CommonMark 的链接目标会被这些字符截断或拆坏。因此写入 `images/`、`media/`、`comments/` 的引用仍统一经过 URI 转义。
-   （不能用 `encodeURIComponent`：它对 `( ) ' ! *` 一个都不转，括号留在路径里照样把链接拆坏。）
+  而 CommonMark 的链接目标会被这些字符截断或拆坏。因此写入 `images/`、`media/`、`comments/` 的引用仍统一经过 URI 转义。
+  （不能用 `encodeURIComponent`：它对 `( ) ' ! *` 一个都不转，括号留在路径里照样把链接拆坏。）
 
 ## 各站点的坑（实测记录）
 
@@ -156,7 +153,7 @@ Clipper/
 **什么值得买的假后缀。** `xxx.png_e1080.jpg` 尾部那个 `.jpg` 是服务端指令，真实返回的是 `image/png`：
 
 | URL | 状态 | 真实类型 | 体积 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `xxx.png_e1080.jpg` | 200 | `image/png` | 697 KB |
 | `xxx.png_fo710.jpg` | 200 | `image/png` | 284 KB |
 | `xxx.png`（裸地址） | 403 | — | — |
@@ -184,10 +181,10 @@ Discuz! X3 的帖子页结构在各站之间高度一致，所以四个 Discuz �
 新增站点只要两处改动：
 
 1. `content/discuz.js` 顶部的 `SITES` 里加一条 —— 域名正则、`source` 名、`parse()`（URL → tid/page/authorid）、
-   `pageUrl()`（翻页地址）。**不需要写新的 content script。**
+  `pageUrl()`（翻页地址）。**不需要写新的 content script。**
 2. `manifest.json` 里 `content_scripts.matches` 与 `web_accessible_resources.matches` 各加该域名 ——
-   后者**只能写 `*://<域名>/*`**（origin 级），别把前者的 `/status/*` 这类路径顺手抄过去，
-   否则整个扩展加载失败（见上文「加站时两个 matches 不是一回事」）。
+  后者\*\*只能写 `*://<域名>/*`\*\*（origin 级），别把前者的 `/status/*` 这类路径顺手抄过去，
+  否则整个扩展加载失败（见上文「加站时两个 matches 不是一回事」）。
 
 改完用两个脚本验：
 
@@ -290,7 +287,7 @@ test/                  Playwright 端到端用例
 内容脚本通过 `chrome.runtime.sendMessage` 与 service worker 通信：
 
 | `type` | 载荷 | 作用 |
-|---|---|---|
+| --- | --- | --- |
 | `getNote` | `{downloadId}` | 进页面 MAIN 世界取原始 note 对象 |
 | `saveData` | `{downloadId, withComment, rnOnly, videoUrl, skipMedia}` | 组装文件清单并写入 IndexedDB |
 | `download` | `{downloadId}` | 按清单逐个落盘 |
@@ -353,7 +350,7 @@ node test/e2e-toutiao-snapshot.mjs # 用自己保存的头条快照跑完整剪�
 
 共享胶囊（clip-common）的定位回归：`node test/clip-place.mjs`（合成页含隐藏 h1 + 吸顶页头 + 右侧交互元素，验证胶囊只认可见锚点、与网页按钮相撞时在竖直方向让到最近的空位）。
 Playwright 与 Chromium 的路径由 `test/_env.mjs` 统一探测，测试代码里不再写死用户名目录：
-Playwright 依次取 `PW`（入口文件）→ `PW_ROOT`（node_modules 目录）→ 本机 WorkBuddy 自带副本 →
+Playwright 依次取 `PW`（入口文件）→ `PW_ROOT`（node\_modules 目录）→ 本机 WorkBuddy 自带副本 →
 `node_modules/playwright`；Chromium 依次取 `PW_EXE` → 本机 ms-playwright 缓存里最新的 `chromium-*` →
 交给 Playwright 自己解析。换机 / 团队协作只需 `npm i playwright && npx playwright install chromium`
 （或显式 `PW=… PW_EXE=…`），不用改任何用例。
@@ -394,7 +391,7 @@ node test/dump-md.mjs           # 重建基准（改之前先跑，确认改动�
 权限清单与 `manifest.json` 一一对应：
 
 | 项 | 内容 | 用途 |
-|---|---|---|
+| --- | --- | --- |
 | `permissions` | `downloads` / `scripting` / `storage` / `declarativeNetRequestWithHostAccess` | 落盘；在小红书页 MAIN 世界取原始 note；记住面板选项；只给豆瓣、微博、蜂鸟图床补 `Referer` 请求头（三条静态规则见 `rules/`） |
 | `host_permissions` | 8 条（逐条见下） | 默认模式：小红书取数，豆瓣 / 微博 / 蜂鸟 / 少数派图床与头条带签名图片由后台代取，腾讯 `getinfo` 仅用于谷德公开视频 |
 | `optional_host_permissions` | 19 条（逐条见下） | 自选下载目录：首次点「选择自定义文件夹…」时在点击手势内申请，后台据此直接取回各站点图片 / 视频字节写入所选目录；安装时不索取，点「恢复默认」即交还 |
