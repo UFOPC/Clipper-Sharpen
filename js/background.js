@@ -563,7 +563,22 @@ async function downloadList(files, taskId) {
   if (!list.length) {
     return { done: 0, failed: [{ filename: "", error: "没有待下载的文件（暂存可能已被清空）" }], cancelled: false };
   }
-  const saveDir = await getSaveDirHandle();
+  let saveDir = null;
+  try {
+    saveDir = await getSaveDirHandle();
+  } catch (error) {
+    /* 自选目录句柄读不出来（IndexedDB 损坏 / 扩展重载后权限失效）时，
+     * 沿用 downloadOne 的「自定义下载目录未授权」文案，让内容脚本显示「目录未授权」
+     * 并自动打开设置页重新授权；既不能静默退回默认下载目录，也不能丢掉弹出提示。 */
+    const reason = "自定义下载目录未授权，请打开扩展设置重新选择或授权该目录（" +
+      String((error && error.message) || error) + "）";
+    return {
+      done: 0,
+      failed: list.map((file) => ({ filename: String((file && file.filename) || ""), error: reason })),
+      cancelled: false,
+      error: reason,
+    };
+  }
   for (const file of list) {
     if (taskId && isCancelled(taskId)) return { done, failed, cancelled: true };
     const result = await downloadOne(file, saveDir, taskId);

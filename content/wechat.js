@@ -712,7 +712,7 @@
         button.classList.remove("is-busy");
         setTimeout(() => {
           if (!button.dataset.busy) status.textContent = "";
-        }, 8000);
+        }, 10000);
       }
     };
 

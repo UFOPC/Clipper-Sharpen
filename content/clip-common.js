@@ -374,7 +374,7 @@
         button.dataset.busy = "";
         button.classList.remove("is-busy");
         renderCancel();
-        setTimeout(() => { status.textContent = ""; }, 8000);
+        setTimeout(() => { status.textContent = ""; }, 10000);
       }
     }
 

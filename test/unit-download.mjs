@@ -272,5 +272,23 @@ console.log("\n[12] IndexedDB 读失败：downloadFiles / downloadUrl 同时回 
   }
 }
 
+console.log("\n[13] 自选目录句柄读取失败：保留「自定义下载目录未授权」提示文案与真实文件名");
+{
+  const original = globalThis.indexedDB.open;
+  globalThis.indexedDB.open = () => {
+    const request = {};
+    queueMicrotask(() => { request.error = new Error("IDB unavailable"); request.onerror && request.onerror(); });
+    return request;
+  };
+  try {
+    const broken = await ask({ type: "downloadFiles", data: { files: [{ filename: "Clipper/标题/a.jpg", url: "https://cdn.test/a.jpg" }] } });
+    ok(String(broken.error || "").includes("自定义下载目录未授权"), "返回 error 含「自定义下载目录未授权」以触发设置页提示");
+    ok(broken.failed.length === 1 && broken.failed[0].filename === "Clipper/标题/a.jpg" && String(broken.failed[0].error).includes("自定义下载目录未授权"),
+      "failed 带真实文件名与同一提示文案");
+  } finally {
+    globalThis.indexedDB.open = original;
+  }
+}
+
 console.log(fails.length ? `\n✗ ${fails.length} 项未通过` : "\n✓ 全部通过");
 if (fails.length) process.exit(1);

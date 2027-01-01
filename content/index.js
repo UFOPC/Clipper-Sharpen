@@ -43,6 +43,17 @@
     showBrandText(container, note || ("失败 " + count));
   }
 
+  /* 与共用胶囊同款的完成统计/错误提示条，10 秒后自动清空。 */
+  function showStatus(container, text, isError) {
+    const el = container.querySelector(".xhx-dz-status");
+    if (!el) return;
+    el.textContent = text || "";
+    el.classList.toggle("is-error", !!isError);
+    el.setAttribute("role", isError ? "alert" : "status");
+    clearTimeout(el._timer);
+    if (text) el._timer = setTimeout(() => { el.textContent = ""; }, 10000);
+  }
+
   function wait(ms = 600) {
     return new Promise((resolve, reject) => {
       setTimeout(() => cancelled ? reject(new Error("cancel by user")) : resolve(), ms);
@@ -100,11 +111,14 @@
     const withComment = !!event.target.closest(".xhx-download-with-comment");
     const loggedOut = !!document.querySelector(".note-scroller .comments-login");
     setDownloading(downloadId, true);
+    showStatus(container, "");
     setTimeout(injectOnce, 300);
 
     let writeFailed = 0;
     let writeFailureNote = "";
     let writeError = false;
+    let doneCount = 0;
+    let errorText = "";
     try {
       if (withComment && !loggedOut) await expandAllComments();
       /* 必须带 downloadId：不带会清空整个暂存库，把另一个标签页正在保存的任务也删掉。 */
@@ -123,8 +137,10 @@
          * （响应里没有 error 字段），必须自己看 failed。
          * 取消保持静默恢复，不当错误弹。 */
         const res = await ask({ type: "download", downloadId });
+        doneCount = Number(res && res.done) || 0;
         if (res && res.failed && res.failed.length && !res.cancelled) {
           writeFailed = res.failed.length;
+          errorText = String((res.failed[0] && res.failed[0].error) || (res.error || ""));
           if (res.failed.some((file) => /自定义下载目录未授权/.test(String((file && file.error) || "")))) writeFailureNote = "目录未授权";
         }
       }
@@ -135,6 +151,7 @@
        * 这里只认 cancelled，其余一定留话。 */
       if (!cancelled) {
         writeError = true;
+        errorText = String((error && error.message) || error);
         console.warn("小红虾 · 保存中断", error);
       }
     } finally {
@@ -142,10 +159,19 @@
       // 放在按钮恢复显示之后再说，否则提示就写在隐藏状态里，用户看不见
       if (writeFailed) {
         showWriteFailure(container, writeFailed, writeFailureNote);
+        showStatus(container, writeFailureNote
+          ? "目录未授权，请打开扩展设置重新选择或授权文件夹"
+          : `保存失败：${errorText || "部分文件未写入"}（${writeFailed} 个失败）`, true);
         /* 自定义目录授权失效时直接把设置页打开，用户在那儿点一下重新选择文件夹即可。 */
         if (writeFailureNote) ask({ type: "open-settings" }).catch(() => {});
       }
-      else if (writeError) showBrandText(container, "失败");
+      else if (writeError) {
+        showBrandText(container, "失败");
+        showStatus(container, `保存失败：${errorText || "保存中断"}`, true);
+      }
+      else if (doneCount > 0) {
+        showStatus(container, `已提交 ${doneCount} 个文件（含正文与媒体）`);
+      }
     }
   }
 
@@ -437,6 +463,10 @@
     const panel = createPanel();
     container.appendChild(panel);
     container.appendChild(createProgress());
+    const status = document.createElement("div");
+    status.className = "xhx-dz-status";
+    status.setAttribute("role", "status");
+    container.appendChild(status);
     container.onclick = onDownloadClick;
     /* role="button" 放在 .xhx-download-main 上，不放外层容器：
      * ARIA button 的子元素会被当作 presentational，若套住整个下拉面板，
